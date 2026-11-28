@@ -13,7 +13,13 @@ import cirq
 import numpy as np
 import pytest
 
-from mitiq import SUPPORTED_PROGRAM_TYPES, Executor, MeasurementResult
+from mitiq import (
+    SUPPORTED_PROGRAM_TYPES,
+    Executor,
+    MeasurementResult,
+    Observable,
+    PauliString,
+)
 from mitiq.benchmarks import generate_rb_circuits
 from mitiq.calibration import Calibrator, Settings, execute_with_mitigation
 from mitiq.calibration.calibrator import (
@@ -22,7 +28,7 @@ from mitiq.calibration.calibrator import (
     convert_to_expval_executor,
 )
 from mitiq.calibration.settings import Strategy
-from mitiq.interface import convert_to_mitiq
+from mitiq.interface import convert_from_mitiq, convert_to_mitiq
 from mitiq.pec.representations import (
     represent_operation_with_local_biased_noise,
     represent_operation_with_local_depolarizing_noise,
@@ -397,6 +403,40 @@ def test_execute_with_mitigation(monkeypatch):
     )
     assert isinstance(expval, float)
     assert 0 <= expval <= 1.5
+
+
+@pytest.mark.parametrize("frontend", ["cirq", "qiskit"])
+def test_execute_with_mitigation_pec(frontend):
+    settings = Settings(
+        benchmarks=[{"circuit_type": "ghz", "num_qubits": 2}],
+        strategies=[
+            dict(
+                light_pec_settings.technique_params[0],
+                noise_level=0,
+                num_samples=1,
+            )
+        ],
+    )
+    cal = Calibrator(
+        MagicMock(return_value=MeasurementResult(["00"])),
+        frontend=frontend,
+        settings=settings,
+    )
+    cal.run()
+    circuit = convert_from_mitiq(
+        cirq.Circuit(cirq.CNOT(*cirq.LineQubit.range(2))), frontend
+    )
+
+    def density_matrix(program) -> np.ndarray:
+        converted, program_type = convert_to_mitiq(program)
+        assert program_type == frontend
+        return cirq.final_density_matrix(converted)
+
+    assert cal.execute_with_mitigation(circuit, lambda _: 0.5) == 0.5
+    observable = Observable(PauliString("ZZ", coeff=-1))
+    assert (
+        cal.execute_with_mitigation(circuit, density_matrix, observable) == -1
+    )
 
 
 def test_execute_with_mitigation_declined(monkeypatch):
