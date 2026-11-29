@@ -22,6 +22,8 @@ from cirq import (
 from pyquil import Program, gates
 from pyquil.quilbase import Pragma
 from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
+from qiskit.circuit.library import CU1Gate, CU3Gate, RGate
+from qiskit.quantum_info import Operator
 from sympy import Symbol
 
 from mitiq.interface import (
@@ -927,6 +929,26 @@ def test_fold_global_with_qiskit_circuits():
     assert isinstance(folded_qiskit_circuit, QuantumCircuit)
     assert folded_qiskit_circuit.qregs == qiskit_circuit.qregs
     assert folded_qiskit_circuit.cregs == qiskit_circuit.cregs
+
+
+@pytest.mark.parametrize("scale_factor", (1.0, 3.0))
+@pytest.mark.parametrize(
+    "gate",
+    [
+        pytest.param(RGate(0.5, 0.3), id="r"),
+        pytest.param(CU1Gate(0.5), id="cu1"),
+        pytest.param(CU3Gate(0.5, 0.3, 0.7), id="cu3"),
+    ],
+)
+def test_fold_global_preserves_qiskit_qasm_gate_unitary(gate, scale_factor):
+    """QASM conversion preserves rotation and controlled-gate unitaries."""
+    circuit = QuantumCircuit(gate.num_qubits)
+    circuit.append(gate, range(gate.num_qubits))
+    expected = Operator(circuit)
+
+    folded = fold_global(circuit, scale_factor)
+
+    assert Operator(folded).equiv(expected)
 
 
 def test_fold_global_with_qiskit_circuits_and_idle_qubits():

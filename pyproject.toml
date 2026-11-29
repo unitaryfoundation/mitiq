@@ -26,7 +26,7 @@ classifiers = [
 dependencies = [
     "numpy>=2.0.0,<2.3.0",
     "scipy>=1.10.1,<=1.17.1",
-    "cirq-core>=1.6.0,<1.7.0",
+    "cirq-core>=1.7.0,<1.8.0",
     "tabulate",
     "matplotlib>=3.8",
 ]
@@ -34,7 +34,7 @@ dependencies = [
 [project.optional-dependencies]
 braket = [
     "amazon-braket-sdk>=1.97,<1.128",
-    "cirq-ionq>=1.6.0,<1.7.0",
+    "cirq-ionq>=1.7.0,<1.8.0",
     "llvmlite==0.46.0",
     "numba==0.64.0",
 ]
