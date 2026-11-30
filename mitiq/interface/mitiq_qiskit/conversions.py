@@ -284,7 +284,12 @@ def from_qiskit(circuit: qiskit.QuantumCircuit) -> cirq.Circuit:
             "sdg",
             "tdg",
         ]
-        circuit = qiskit.transpile(circuit, basis_gates=BASIS_GATES)
+        # optimization_level=0 only decomposes into BASIS_GATES. Higher
+        # levels can remove a SWAP and keep only the qubit permutation in
+        # the layout, which qasm2.dumps does not write (see #3194).
+        circuit = qiskit.transpile(
+            circuit, basis_gates=BASIS_GATES, optimization_level=0
+        )
         mitiq_circuit = from_qasm(qasm2.dumps(circuit))
     return mitiq_circuit
 
