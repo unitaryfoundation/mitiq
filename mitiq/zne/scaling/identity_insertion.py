@@ -80,9 +80,10 @@ def insert_id_layers(input_circuit: Circuit, scale_factor: float) -> Circuit:
     Returns:
         scaled_circuit : Scaled quantum circuit via identity layer insertions
     """
-    _check_scalable(input_circuit)
-    measurements = _pop_measurements(input_circuit)
-    input_circuit_depth = len(input_circuit)
+    working_circuit = input_circuit.copy()
+    _check_scalable(working_circuit)
+    measurements = _pop_measurements(working_circuit)
+    input_circuit_depth = len(working_circuit)
 
     num_uniform_layers, num_partial_layers = _calculate_id_layers(
         input_circuit_depth, scale_factor
@@ -96,7 +97,7 @@ def insert_id_layers(input_circuit: Circuit, scale_factor: float) -> Circuit:
     id_layer = Moment(ops.I.on_each(*circuit_qubits))
 
     scaled_circuit = Circuit()
-    for i, moment in enumerate(input_circuit):
+    for i, moment in enumerate(working_circuit):
         scaled_circuit.append(moment)
 
         scaled_circuit.append([id_layer] * (num_uniform_layers))

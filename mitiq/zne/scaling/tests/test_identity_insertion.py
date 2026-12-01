@@ -129,3 +129,21 @@ def test_compare_scale_factor(intended_scale_factor):
     achieved_scale_factor = len(scaled) / len(circ)
     assert achieved_scale_factor <= intended_scale_factor
     assert achieved_scale_factor >= intended_scale_factor - 1
+
+
+def test_repeated_scaling_preserves_terminal_measurements():
+    """Checks repeated scaling does not remove measurements from the input."""
+    qbit = LineQubit(0)
+    input_circ = Circuit(
+        [ops.H.on(qbit)],
+        [ops.H.on(qbit)],
+        [ops.measure(qbit, key="m")],
+    )
+
+    scaled_circuits = [
+        insert_id_layers(input_circ, scale_factor)
+        for scale_factor in (1.0, 3.0, 5.0)
+    ]
+
+    assert all(circuit.has_measurements() for circuit in scaled_circuits)
+    assert input_circ.has_measurements()
