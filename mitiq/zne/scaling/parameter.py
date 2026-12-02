@@ -14,6 +14,7 @@ from cirq import (
     CZPowGate,
     EigenGate,
     HPowGate,
+    IdentityGate,
     MeasurementGate,
     Moment,
     Qid,
@@ -136,10 +137,14 @@ def scale_parameters(
         for op in moment.operations:  # type: ignore
             gate = copy.deepcopy(op.gate)
             qubits = op.qubits
-            if isinstance(gate, MeasurementGate):
+            if isinstance(gate, (MeasurementGate, IdentityGate)):
                 curr_moment.append(gate(*qubits))
             else:
-                assert isinstance(gate, EigenGate)
+                if not isinstance(gate, EigenGate):
+                    raise GateTypeException(
+                        f"Must have circuit be made of rotation gates. "
+                        f"Your gate {gate} may not be supported"
+                    )
                 base_gate = _get_base_gate(gate)
                 param = cast(float, gate.exponent) * np.pi
                 error = rng.normal(loc=0.0, scale=np.sqrt(noise))
