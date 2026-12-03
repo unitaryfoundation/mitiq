@@ -352,3 +352,31 @@ def test_mitigate_executor_with_cdr_using_clifford_circuit():
     )
     mitigated = mitigated_executor(clifCirc)
     assert obs.expectation(clifCirc, simulate) == mitigated
+
+
+def test_execute_with_cdr_equidistant_angles_deterministic():
+    """Regression test for deterministic CDR with equidistant Rz angles."""
+    a, b = cirq.LineQubit.range(2)
+    circuit = cirq.Circuit(
+        cirq.H(a),
+        cirq.rz(np.pi / 4).on(a),
+        cirq.CNOT(a, b),
+        cirq.rz(3 * np.pi / 4).on(b),
+        cirq.H(a),
+        cirq.rz(0.3).on(a),
+        cirq.CNOT(b, a),
+        cirq.rz(1.2).on(a),
+        cirq.H(b),
+    )
+    obs = Observable(PauliString("ZZ"))
+    results = [
+        execute_with_cdr(
+            circuit,
+            execute,
+            obs,
+            simulator=simulate,
+            random_state=7,
+        )
+        for _ in range(3)
+    ]
+    assert results[0] == results[1] == results[2]
