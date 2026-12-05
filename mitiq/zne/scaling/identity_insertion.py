@@ -93,7 +93,7 @@ def insert_id_layers(input_circuit: Circuit, scale_factor: float) -> Circuit:
         range(input_circuit_depth), num_partial_layers
     )
 
-    circuit_qubits = input_circuit.all_qubits()
+    circuit_qubits = working_circuit.all_qubits()
     id_layer = Moment(ops.I.on_each(*circuit_qubits))
 
     scaled_circuit = Circuit()

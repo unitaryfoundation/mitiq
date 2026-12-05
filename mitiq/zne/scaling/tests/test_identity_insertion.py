@@ -147,3 +147,23 @@ def test_repeated_scaling_preserves_terminal_measurements():
 
     assert all(circuit.has_measurements() for circuit in scaled_circuits)
     assert input_circ.has_measurements()
+
+
+def test_measurement_only_qubit_does_not_get_identity_layers():
+    """Checks that measurement-only qubits do not get identity layers."""
+    q0 = LineQubit(0)
+    q1 = LineQubit(1)
+
+    input_circ = Circuit(
+        [ops.H.on(q0)],
+        [ops.measure(q1, key="m")],
+    )
+
+    scaled = insert_id_layers(input_circ, 3.0)
+
+    q1_operations = [op for op in scaled.all_operations() if q1 in op.qubits]
+
+    assert len(q1_operations) == 1
+    assert isinstance(q1_operations[0].gate, ops.MeasurementGate)
+    assert input_circ.has_measurements()
+    assert scaled.has_measurements()
