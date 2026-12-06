@@ -8,7 +8,7 @@
 """
 
 import warnings
-from itertools import product
+from itertools import combinations_with_replacement
 from typing import Any
 
 import numpy as np
@@ -43,13 +43,25 @@ def _full_monomial_basis_term_exponents(
     exponents of x_1, x_2 as
     `[(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]`.
     """
-    exponents = {
-        exps
-        for exps in product(range(degree + 1), repeat=num_layers)
-        if sum(exps) <= degree
-    }
+    if degree < 0:
+        return []
+    if num_layers == 0:
+        return [()]
 
-    return sorted(exponents, key=lambda term: (sum(term), term[::-1]))
+    exponents: list[tuple[int, ...]] = []
+    reversed_layers = range(num_layers - 1, -1, -1)
+    for total_degree in range(degree + 1):
+        degree_terms: list[tuple[int, ...]] = []
+        for indices in combinations_with_replacement(
+            reversed_layers, total_degree
+        ):
+            term = [0] * num_layers
+            for idx in indices:
+                term[idx] += 1
+            degree_terms.append(tuple(term))
+        exponents.extend(reversed(degree_terms))
+
+    return exponents
 
 
 @accept_any_qprogram_as_input
