@@ -171,6 +171,11 @@ def mitigate_executor(
                 for circuit in circuits
             ]
 
+    # wraps copies the original annotations, but ZNE returns scalars.
+    new_executor.__annotations__ = {
+        **new_executor.__annotations__,
+        "return": list[float] if executor_obj.can_batch else float,
+    }
     return new_executor
 
 
