@@ -1811,6 +1811,7 @@ braket = [
 pennylane = [
     { name = "pennylane" },
     { name = "pennylane-qiskit" },
+    { name = "ply" },
 ]
 pyquil = [
     { name = "pyquil" },
@@ -1874,6 +1875,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.0.0,<2.3.0" },
     { name = "pennylane", marker = "extra == 'pennylane'", specifier = ">=0.44.1,<0.46.0" },
     { name = "pennylane-qiskit", marker = "extra == 'pennylane'", specifier = "~=0.43.0" },
+    { name = "ply", marker = "extra == 'pennylane'", specifier = "==3.11" },
     { name = "ply", marker = "extra == 'qiskit'", specifier = "==3.11" },
     { name = "pyquil", marker = "extra == 'pyquil'", specifier = ">=4.17,<4.24" },
     { name = "qbraid", marker = "extra == 'pyquil'", specifier = ">=0.10,<0.14" },
