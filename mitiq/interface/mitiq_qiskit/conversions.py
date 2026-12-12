@@ -222,7 +222,8 @@ def to_qasm(circuit: cirq.Circuit) -> QASMType:
     Returns:
         QASMType: QASM string equivalent to the input Mitiq circuit.
     """
-    # Simplify exponents of gates. For example, H**-1 is simplified to H.
+    # Simplify a copy so exporting does not mutate the caller's circuit.
+    circuit = circuit.copy()
     _simplify_circuit_exponents(circuit)
     return circuit.to_qasm()
 
