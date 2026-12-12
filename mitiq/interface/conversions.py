@@ -28,6 +28,17 @@ class CircuitConversionError(Exception):
     pass
 
 
+class _PennyLaneCircuit(cirq.Circuit):
+    """A parsed PennyLane tape with gaps in its original wire layout."""
+
+    def __init__(self, circuit: cirq.Circuit, wire_count: int) -> None:
+        super().__init__(circuit.moments, tags=circuit.tags)
+        self.wire_count = wire_count
+
+    def copy(self) -> "_PennyLaneCircuit":
+        return _PennyLaneCircuit(self, self.wire_count)
+
+
 FROM_MITIQ_DICT: dict[str, Callable[[cirq.Circuit], Any]]
 try:
     FROM_MITIQ_DICT
@@ -260,6 +271,8 @@ def _convert_back(
 
         if isinstance(original, _OpenQasmCircuit):
             modified = _OpenQasmCircuit(modified, original.registers)
+    if input_type == "pennylane" and isinstance(original, _PennyLaneCircuit):
+        modified = _PennyLaneCircuit(modified, original.wire_count)
     return convert_from_mitiq(modified, input_type)
 
 

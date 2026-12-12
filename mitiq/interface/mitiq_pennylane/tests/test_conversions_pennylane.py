@@ -10,6 +10,8 @@ import numpy as np
 import pennylane as qml
 import pytest
 
+from mitiq import pt, zne
+from mitiq.interface.conversions import append_cirq_circuit_to_qprogram
 from mitiq.interface.mitiq_pennylane import (
     UnsupportedQuantumTapeError,
     from_pennylane,
@@ -162,3 +164,128 @@ def test_integration():
     u_1 = cirq.unitary(base_circ)
     u_2 = cirq.unitary(circ_recovered)
     cirq.testing.assert_allclose_up_to_global_phase(u_1, u_2, atol=0)
+
+
+@pytest.mark.parametrize("transform", ["fold", "twirl"])
+def test_mitigation_preserves_reported_pennylane_wire(transform):
+    tape = qml.tape.QuantumTape([qml.X(1), qml.Barrier(wires=[0, 1])])
+
+    if transform == "fold":
+        result = zne.scaling.fold_global(tape, 3.0)
+        count = 3
+    else:
+        (result,) = pt.generate_pauli_twirl_variants(tape, num_circuits=1)
+        count = 1
+
+    physical_ops = [op for op in result.operations if op.name != "Barrier"]
+    assert physical_ops == [qml.X(1)] * count
+    assert tape.operations == [qml.X(1), qml.Barrier(wires=[0, 1])]
+    assert sorted(result.wires) == [0, 1]
+    device = qml.device("default.qubit", wires=[0, 1])
+    measured = qml.tape.QuantumTape(
+        result.operations,
+        [qml.expval(qml.Z(0)), qml.expval(qml.Z(1))],
+    )
+    np.testing.assert_allclose(qml.execute((measured,), device)[0], [1, -1])
+
+
+@pytest.mark.parametrize("transform", ["round_trip", "fold", "twirl"])
+def test_pennylane_wire_gaps_preserve_control_target_and_unitary(transform):
+    tape = qml.tape.QuantumTape(
+        [
+            qml.Barrier(wires=[4, 3, 2, 1, 0], only_visual=True),
+            qml.X(4),
+            qml.RY(0.31, 2),
+            qml.CNOT(wires=[4, 2]),
+            qml.CZ(wires=[2, 0]),
+            qml.H(0),
+            qml.Barrier(wires=[1, 3]),
+        ]
+    )
+    if transform == "round_trip":
+        results = [to_pennylane(from_pennylane(tape).copy())]
+    elif transform == "fold":
+        results = [zne.scaling.fold_global(tape, 3.0)]
+    else:
+        results = pt.generate_pauli_twirl_variants(tape, num_circuits=4)
+
+    def unitary(program):
+        return qml.matrix(program, wire_order=range(5))
+
+    for result in results:
+        assert sorted(result.wires) == list(range(5))
+        assert set(from_pennylane(result).all_qubits()) == {
+            cirq.NamedQubit(f"q_{i}") for i in (0, 2, 4)
+        }
+        assert all(
+            list(op.wires) == [4, 2]
+            for op in result.operations
+            if op.name == "CNOT"
+        )
+        cirq.testing.assert_allclose_up_to_global_phase(
+            unitary(result), unitary(tape), atol=1e-7
+        )
+
+
+def test_plain_cirq_named_qubit_still_converts_to_dense_pennylane_wire():
+    circuit = cirq.Circuit(cirq.X(cirq.NamedQubit("q_42")))
+    assert to_pennylane(circuit).operations == [qml.X(0)]
+
+
+def test_pennylane_sparse_large_wire_addresses_keep_gate_order():
+    tape = qml.tape.QuantumTape(
+        [
+            qml.X(37),
+            qml.CNOT(wires=[37, 2]),
+            qml.Barrier(wires=range(41)),
+        ]
+    )
+    result = zne.scaling.fold_global(tape, 3.0)
+    assert [
+        list(op.wires) for op in result.operations if op.name == "CNOT"
+    ] == [
+        [37, 2],
+        [37, 2],
+        [37, 2],
+    ]
+    assert sorted(result.wires) == list(range(38))
+
+
+@pytest.mark.parametrize(
+    ("ops", "expected"),
+    [
+        (
+            [qml.X(0), qml.Y(1), qml.Barrier(wires=[0, 1])],
+            [qml.X(0), qml.Y(1)],
+        ),
+        ([qml.X(0), qml.Barrier(wires=[0, 1])], [qml.X(0)]),
+        ([qml.Barrier(wires=[0, 1])], []),
+        ([], []),
+    ],
+)
+def test_pennylane_wire_layout_without_active_gaps_is_unchanged(ops, expected):
+    tape = qml.tape.QuantumTape(ops)
+    assert zne.scaling.fold_global(tape, 1.0).operations == expected
+    (twirled,) = pt.generate_pauli_twirl_variants(tape, num_circuits=1)
+    assert twirled.operations == expected
+
+
+def test_pennylane_sparse_fold_return_mitiq_has_no_idle_identity():
+    tape = qml.tape.QuantumTape([qml.X(1), qml.Barrier(wires=[0, 1])])
+    folded = zne.scaling.fold_global(tape, 1.0, return_mitiq=True)
+    assert folded == cirq.Circuit(cirq.X(cirq.NamedQubit("q_1")))
+
+
+@pytest.mark.parametrize("extra", [cirq.LineQubit(0), cirq.NamedQubit("aux")])
+def test_pennylane_sparse_layout_with_added_cirq_qubit(extra):
+    tape = qml.tape.QuantumTape([qml.X(2), qml.Barrier(wires=[0, 1, 2, 3])])
+    result = append_cirq_circuit_to_qprogram(tape, cirq.Circuit(cirq.Y(extra)))
+    assert [op for op in result.operations if op.name == "PauliX"] == [
+        qml.X(2)
+    ]
+    assert [op for op in result.operations if op.name == "PauliY"] == [
+        qml.Y(4)
+    ]
+    (placeholder,) = [op for op in result.operations if op.name == "Barrier"]
+    assert placeholder.only_visual
+    assert sorted(placeholder.wires) == [0, 1, 3]
