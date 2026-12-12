@@ -162,6 +162,31 @@ def test_bell_state_to_from_circuits():
     assert _equal(cirq_circuit, circuit_cirq)
 
 
+@pytest.mark.parametrize("supported", [True, False])
+def test_to_qiskit_does_not_mutate_source_circuit(supported):
+    qubit = cirq.LineQubit(0)
+    circuit = cirq.Circuit(cirq.Moment((cirq.H**-1)(qubit), tags=("cycle",)))
+    if not supported:
+        circuit.append(cirq.amplitude_damp(0.2)(qubit))
+    original = circuit.copy()
+
+    if supported:
+        converted = to_qiskit(circuit)
+        cirq.testing.assert_allclose_up_to_global_phase(
+            cirq.unitary(from_qiskit(converted)),
+            cirq.unitary(original),
+            atol=1e-8,
+        )
+    else:
+        with pytest.raises(ValueError, match="Cannot output operation"):
+            to_qiskit(circuit)
+
+    assert circuit[0].tags == ("cycle",)
+    gate = next(circuit.all_operations()).gate
+    assert isinstance(gate, cirq.HPowGate)
+    assert gate.exponent == -1
+
+
 def test_bell_state_to_from_qasm():
     """Tests cirq.Circuit --> QASM string --> cirq.Circuit
     with a Bell state circuit.
