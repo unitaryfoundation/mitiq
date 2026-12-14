@@ -100,7 +100,7 @@ def represent_operation_with_global_depolarizing_noise(
     circuit_copy = copy.deepcopy(ideal_operation)
     converted_circ, _ = convert_to_mitiq(circuit_copy)
     post_ops: list[list[Operation]]
-    qubits = converted_circ.all_qubits()
+    qubits = sorted(converted_circ.all_qubits())
 
     # The single-qubit case: linear combination of 1Q Paulis
     if len(qubits) == 1:
@@ -199,7 +199,7 @@ def represent_operation_with_local_depolarizing_noise(
     circuit_copy = copy.deepcopy(ideal_operation)
     converted_circ, _ = convert_to_mitiq(circuit_copy)
 
-    qubits = converted_circ.all_qubits()
+    qubits = sorted(converted_circ.all_qubits())
 
     if len(qubits) == 1:
         return represent_operation_with_global_depolarizing_noise(
