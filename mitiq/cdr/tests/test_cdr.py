@@ -5,10 +5,13 @@
 
 """Tests for the Clifford data regression top-level API."""
 
+import warnings
+
 import cirq
 import numpy as np
 import pytest
 from cirq import LineQubit
+from scipy.optimize import OptimizeWarning
 
 from mitiq import (
     QPROGRAM,
@@ -325,6 +328,35 @@ def test_no_num_fit_parameters_mitigate_executor_raises_error():
             ),
         )
         mitigated
+
+
+def test_execute_with_cdr_warns_when_training_data_cannot_fit():
+    # Every training circuit is H, Rz(pi / 2), H, so every point is (0, 0).
+    q = LineQubit(0)
+    circuit = cirq.Circuit(cirq.H(q), cirq.rz(1.4).on(q), cirq.H(q))
+    obs = Observable(PauliString("Z"))
+    with pytest.warns(UserWarning, match="CDR fit is ill-conditioned") as rec:
+        execute_with_cdr(circuit, simulate, obs, simulator=simulate)
+    assert not any(w.category is OptimizeWarning for w in rec)
+
+
+def test_execute_with_cdr_does_not_warn_with_informative_training_data():
+    circuit = random_x_z_cnot_circuit(
+        LineQubit.range(2), n_moments=5, random_state=1
+    )
+    obs = Observable(PauliString("XZ"), PauliString("YY"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", OptimizeWarning)
+        warnings.filterwarnings("error", message="The CDR fit")
+        execute_with_cdr(
+            circuit,
+            execute,
+            obs,
+            simulator=simulate,
+            num_training_circuits=10,
+            fraction_non_clifford=0.5,
+            random_state=1,
+        )
 
 
 def test_execute_with_cdr_using_clifford_circuit():
