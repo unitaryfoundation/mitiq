@@ -131,6 +131,16 @@ def test_three_qubit_biased_noise_representation_error():
         )
 
 
+def test_two_qubit_representation_follows_qubit_order():
+    # Iterating a frozenset puts LineQubit(8) before LineQubit(1).
+    low, high = LineQubit(1), LineQubit(8)
+    representation = represent_operation_with_local_biased_noise(
+        Circuit(CNOT(high, low)), 0.05, 10
+    )
+    first_pauli_term = representation.noisy_operations[1].circuit
+    assert list(first_pauli_term.all_operations())[-1] == X(low)
+
+
 @pytest.mark.parametrize("epsilon", [0, 0.1, 0.7])
 @pytest.mark.parametrize("eta", [0, 1, 1000])
 @pytest.mark.parametrize("gate", [X, Y, Z, H, CZ, CNOT, ISWAP, SWAP])

@@ -77,7 +77,7 @@ def represent_operation_with_local_biased_noise(
     circuit_copy = copy.deepcopy(ideal_operation)
     converted_circ, _ = convert_to_mitiq(circuit_copy)
     post_ops: list[list[Operation]]
-    qubits = converted_circ.all_qubits()
+    qubits = sorted(converted_circ.all_qubits())
 
     # Calculate coefficients in basis expansion in terms of eta and epsilon
     a = 1 - epsilon
