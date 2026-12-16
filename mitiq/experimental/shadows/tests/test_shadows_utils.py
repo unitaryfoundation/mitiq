@@ -41,6 +41,31 @@ def test_valid_bitstrings():
     )  # sum_{i == 0}^{max_hamming_weight} (num_qubits choose i)
 
 
+@pytest.mark.parametrize("width", range(1, 9))
+def test_valid_bitstrings_order(width):
+    for weight in range(1, width + 2):
+        expected = [
+            format(value, f"0{width}b")
+            for value in range(1 << width)
+            if value.bit_count() <= weight
+        ]
+        assert valid_bitstrings(width, weight) == expected
+
+
+def test_local_masks_do_not_scan_full_space(monkeypatch):
+    from mitiq.experimental.shadows import shadows_utils
+
+    width = 40
+    expected = 1 + width + math.comb(width, 2)
+
+    def bounded_range(*args):
+        assert len(range(*args)) <= expected
+        return range(*args)
+
+    monkeypatch.setattr(shadows_utils, "range", bounded_range, raising=False)
+    assert len(valid_bitstrings(width, 2)) == expected
+
+
 def test_batch_calibration_data():
     data = (["010", "110", "000", "001"], ["XXY", "ZYY", "ZZZ", "XYZ"])
     num_batches = 2
