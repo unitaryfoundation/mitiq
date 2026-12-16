@@ -17,6 +17,7 @@ from mitiq.lre.inference.multivariate_richardson import (
     sample_matrix,
 )
 from mitiq.lre.multivariate_scaling.layerwise_folding import (
+    get_scale_factor_vectors,
     multivariate_layer_scaling,
 )
 
@@ -204,6 +205,10 @@ def test_invalid_degree_fold_multiplier_sample_matrix(
     an error for an invalid value."""
     with pytest.raises(ValueError, match=error_msg):
         sample_matrix(test_input, test_degree, test_fold_multiplier)
+    with pytest.raises(ValueError, match=error_msg):
+        multivariate_richardson_coefficients(
+            test_input, test_degree, test_fold_multiplier
+        )
 
 
 def test_lre_inference_with_chunking():
@@ -236,3 +241,33 @@ def test_eval(num_chunks):
     )
     assert len(coeffs) == len(multiple_scaled_circuits)
     assert np.isclose(sum(coeffs), 1.0)
+
+
+def test_lre_coefficients_large_determinant() -> None:
+    # Four chunks at degree 5 and step 6 give |det| >= 6**504 (#2512).
+    circuit = Circuit([ops.X(qreg1[0])] * 7, ops.measure(qreg1[0]))
+    weights = multivariate_richardson_coefficients(circuit, 5, 3, 4)
+    assert len(weights) == 126
+    assert sum(weights) == pytest.approx(1.0)
+    scales = get_scale_factor_vectors(circuit, 5, 3, 4)
+    # A mixed fifth-degree monomial vanishes at zero noise.
+    moment = sum(
+        w * a**2 * b * c * d for w, (a, b, c, d) in zip(weights, scales)
+    )
+    assert moment == pytest.approx(0.0, abs=1e-9)
+
+
+def test_lre_coefficient_overflow() -> None:
+    with pytest.raises(OverflowError, match="LRE coefficient"):
+        multivariate_richardson_coefficients(Circuit(ops.X(qreg1[0])), 1050, 1)
+
+
+def test_lre_fixed_width_inputs() -> None:
+    circuit = Circuit(ops.X(qreg1[0]))
+    assert len(get_scale_factor_vectors(circuit, np.int8(127), 1)) == 128
+    fold = np.int64(2**62)
+    assert get_scale_factor_vectors(circuit, 1, fold)[1] == (2**63 + 1,)
+    assert multivariate_richardson_coefficients(circuit, 1, fold) == [
+        1.0,
+        -(2.0**-63),
+    ]
