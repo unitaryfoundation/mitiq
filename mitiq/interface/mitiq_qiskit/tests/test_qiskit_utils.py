@@ -121,7 +121,7 @@ def test_execute_with_shots_and_depolarizing_noise_single_qubit():
         circuit=single_qubit_circ,
         obs=ONE_QUBIT_GS_PROJECTOR,
         noise_model=initialized_depolarizing_noise(NOISE),
-        shots=SHOTS,
+        shots=2000,
     )
     # anticipate that the expectation value will be less than
     # the noiseless simulation of the same circuit
