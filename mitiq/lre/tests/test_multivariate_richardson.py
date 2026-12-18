@@ -69,9 +69,7 @@ def test_basis_exp(test_num_layers, test_degree, expected):
 
 @pytest.mark.parametrize(
     "test_num_layers, test_degree",
-    [(1, 1), (2, 2), (3, 2), (10, 4)],
-    # TO DO: Note need to add (100, 2) here.
-    # This makes the unit test very slow.
+    [(1, 1), (2, 2), (3, 2), (10, 4), (32, 1), (100, 2)],
 )
 def test_basis_exp_len(test_num_layers, test_degree):
     calc_dict = _full_monomial_basis_term_exponents(
@@ -79,6 +77,23 @@ def test_basis_exp_len(test_num_layers, test_degree):
     )
     for i in calc_dict:
         assert len(i) == test_num_layers
+
+
+def test_basis_exp_large_layers_performance():
+    """Regression test for Issue #3204: verify that generating basis exponents
+    for large number of layers does not suffer from combinatorial explosion
+    and executes sub-second.
+    """
+    import time
+
+    start = time.perf_counter()
+    exponents = _full_monomial_basis_term_exponents(num_layers=32, degree=1)
+    duration = time.perf_counter() - start
+
+    assert len(exponents) == 33
+    assert duration < 0.5  # Sub-second execution (typically < 2 ms)
+    assert exponents[0] == (0,) * 32
+    assert sum(sum(e) for e in exponents) == 32
 
 
 @pytest.mark.parametrize("circuit_type", SUPPORTED_PROGRAM_TYPES.keys())

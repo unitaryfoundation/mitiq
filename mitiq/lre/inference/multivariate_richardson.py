@@ -8,8 +8,7 @@
 """
 
 import warnings
-from itertools import product
-from typing import Any
+from typing import Any, Iterator
 
 import numpy as np
 import numpy.typing as npt
@@ -43,12 +42,23 @@ def _full_monomial_basis_term_exponents(
     exponents of x_1, x_2 as
     `[(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]`.
     """
-    exponents = {
-        exps
-        for exps in product(range(degree + 1), repeat=num_layers)
-        if sum(exps) <= degree
-    }
+    if num_layers <= 0 or degree < 0:
+        return []
 
+    def _generate_simplex_tuples(
+        layers_left: int, max_sum: int
+    ) -> Iterator[tuple[int, ...]]:
+        if layers_left == 1:
+            for val in range(max_sum + 1):
+                yield (val,)
+        else:
+            for val in range(max_sum + 1):
+                for tail in _generate_simplex_tuples(
+                    layers_left - 1, max_sum - val
+                ):
+                    yield (val,) + tail
+
+    exponents = list(_generate_simplex_tuples(num_layers, degree))
     return sorted(exponents, key=lambda term: (sum(term), term[::-1]))
 
 
