@@ -8,7 +8,7 @@
 """
 
 import warnings
-from typing import Any
+from typing import Any, Iterator
 
 import numpy as np
 import numpy.typing as npt
@@ -47,7 +47,7 @@ def _full_monomial_basis_term_exponents(
 
     def _generate_simplex_tuples(
         layers_left: int, max_sum: int
-    ):
+    ) -> Iterator[tuple[int, ...]]:
         if layers_left == 1:
             for val in range(max_sum + 1):
                 yield (val,)
