@@ -29,6 +29,9 @@ def execute_with_rem(
     """Returns the readout error mitigated expectation value utilizing an
     inverse confusion matrix.
 
+    A supplied ``Executor`` records the run and resumes its previous result
+    processing afterward. Avoid concurrent calls on the same executor.
+
     Args:
         executor: A Mitiq executor that executes a circuit and returns the
             unmitigated ``MeasurementResult``.
@@ -44,13 +47,19 @@ def execute_with_rem(
     else:
         executor_obj = executor
 
-    executor_with_rem = mitigate_executor(
+    # mitigate_executor overrides the instance's _post_run method in place.
+    previous_hook = vars(executor_obj).get("_post_run")
+    mitigate_executor(
         executor_obj, inverse_confusion_matrix=inverse_confusion_matrix
     )
-    # Since the input is an Executor the output is an Executor
-    executor_with_rem = cast(Executor, executor_with_rem)
-
-    return executor_with_rem.evaluate(circuit, observable)[0]
+    try:
+        return executor_obj.evaluate(circuit, observable)[0]
+    finally:
+        if previous_hook is None:
+            # Fall back to the method defined on the executor's class.
+            delattr(executor_obj, "_post_run")
+        else:
+            setattr(executor_obj, "_post_run", previous_hook)
 
 
 def mitigate_executor(
