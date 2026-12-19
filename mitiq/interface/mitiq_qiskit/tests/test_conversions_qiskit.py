@@ -11,9 +11,12 @@ import cirq
 import numpy as np
 import pytest
 import qiskit
+from cirq.contrib.qasm_import.exception import QasmException
 from qiskit import qasm2
+from qiskit.providers.basic_provider import BasicSimulator
+from qiskit.quantum_info import Operator
 
-from mitiq.interface import convert_to_mitiq
+from mitiq.interface import accept_qprogram_and_validate, convert_to_mitiq
 from mitiq.interface.mitiq_qiskit.conversions import (
     _add_identity_to_idle,
     _map_bit_index,
@@ -644,3 +647,40 @@ def test_convert_to_mitiq_with_custom_operator():
     circ = qiskit.QuantumCircuit(qreg)
     circ.unitary(gate, [0])
     assert convert_to_mitiq(circ)
+
+
+def _swap_circuit_needing_transpile(measure):
+    """Returns a circuit with a SWAP that ``from_qasm`` cannot import, so
+    ``from_qiskit`` falls back to ``qiskit.transpile``."""
+    circuit = qiskit.QuantumCircuit(2, 2 if measure else 0)
+    circuit.x(0)
+    # Cirq's QASM import rejects the 4-parameter cu gate.
+    circuit.cu(0.3, 0.2, 0.1, 0.4, 1, 0)
+    circuit.swap(0, 1)
+    if measure:
+        circuit.measure([0, 1], [0, 1])
+    return circuit
+
+
+def test_from_qiskit_transpile_fallback_keeps_swap():
+    """The transpile fallback in from_qiskit must not drop a SWAP."""
+    circuit = _swap_circuit_needing_transpile(measure=False)
+    with pytest.raises(QasmException):
+        from_qasm(qasm2.dumps(circuit))
+
+    converted = to_qiskit(from_qiskit(circuit))
+
+    assert Operator(converted).equiv(Operator(circuit))
+
+
+def test_noise_scaling_with_transpile_fallback_keeps_counts():
+    """A noise-scaling function keeps the counts of a circuit that goes
+    through the transpile fallback."""
+    circuit = _swap_circuit_needing_transpile(measure=True)
+
+    scaled = accept_qprogram_and_validate(lambda c: c)(circuit)
+
+    simulator = BasicSimulator()
+    expected = simulator.run(circuit, shots=10).result().get_counts()
+    assert expected == {"10": 10}
+    assert simulator.run(scaled, shots=10).result().get_counts() == expected
