@@ -29,8 +29,8 @@ def execute_with_rem(
     """Returns the readout error mitigated expectation value utilizing an
     inverse confusion matrix.
 
-    A supplied Executor records the run and its previous result processing is
-    restored afterward. Do not reuse it from another call while this one runs.
+    A supplied ``Executor`` records the run and resumes its previous result
+    processing afterward. Avoid concurrent calls on the same executor.
 
     Args:
         executor: A Mitiq executor that executes a circuit and returns the
@@ -47,29 +47,19 @@ def execute_with_rem(
     else:
         executor_obj = executor
 
-    attributes = vars(executor_obj)
-    missing = object()
-    previous_binding = attributes.get("_post_run", missing)
-    previous_post_run = executor_obj._post_run
-    executor_with_rem = mitigate_executor(
+    # mitigate_executor overrides the instance's _post_run method in place.
+    previous_hook = vars(executor_obj).get("_post_run")
+    mitigate_executor(
         executor_obj, inverse_confusion_matrix=inverse_confusion_matrix
     )
-    # Since the input is an Executor the output is an Executor
-    executor_with_rem = cast(Executor, executor_with_rem)
-
-    scoped_post_run = executor_obj._post_run
     try:
-        return executor_with_rem.evaluate(circuit, observable)[0]
+        return executor_obj.evaluate(circuit, observable)[0]
     finally:
-        # Leave an explicit replacement made by the caller in place.
-        if getattr(executor_obj, "_post_run", None) is scoped_post_run:
-            if previous_binding is not missing:
-                setattr(executor_obj, "_post_run", previous_binding)
-            elif "_post_run" in attributes:
-                delattr(executor_obj, "_post_run")
-            else:
-                # A subclass descriptor may store the hook elsewhere.
-                setattr(executor_obj, "_post_run", previous_post_run)
+        if previous_hook is None:
+            # Fall back to the method defined on the executor's class.
+            delattr(executor_obj, "_post_run")
+        else:
+            setattr(executor_obj, "_post_run", previous_hook)
 
 
 def mitigate_executor(
