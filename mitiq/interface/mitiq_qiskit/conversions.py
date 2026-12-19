@@ -286,7 +286,7 @@ def from_qiskit(circuit: qiskit.QuantumCircuit) -> cirq.Circuit:
         ]
         # optimization_level=0 only decomposes into BASIS_GATES. Higher
         # levels can remove a SWAP and keep only the qubit permutation in
-        # the layout, which qasm2.dumps does not write (see #3194).
+        # the layout, which qasm2.dumps does not write.
         circuit = qiskit.transpile(
             circuit, basis_gates=BASIS_GATES, optimization_level=0
         )
