@@ -143,6 +143,13 @@ def test_local_depolarizing_representation_with_choi(gate: Gate, noise: float):
     assert np.allclose(ideal_choi, combination_choi, atol=10**-6)
 
 
+def test_qubit_independent_local_depolarizing_representation():
+    rep = represent_operation_with_local_depolarizing_noise(
+        Circuit(X(LineQubit(0))), noise_level=0.1, is_qubit_dependent=False
+    )
+    assert rep.is_qubit_dependent is False
+
+
 def test_three_qubit_local_depolarizing_representation_error():
     q0, q1, q2 = LineQubit.range(3)
     with pytest.raises(ValueError):
