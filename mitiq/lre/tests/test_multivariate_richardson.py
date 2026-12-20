@@ -5,12 +5,16 @@
 
 """Unit tests for multivariate extrapolation inference functions."""
 
+import math
+from itertools import product
+
 import numpy as np
 import pytest
 from cirq import Circuit, LineQubit, ops
 
 from mitiq import SUPPORTED_PROGRAM_TYPES
 from mitiq.interface import convert_from_mitiq
+from mitiq.lre import execute_with_lre
 from mitiq.lre.inference.multivariate_richardson import (
     _full_monomial_basis_term_exponents,
     multivariate_richardson_coefficients,
@@ -69,16 +73,44 @@ def test_basis_exp(test_num_layers, test_degree, expected):
 
 @pytest.mark.parametrize(
     "test_num_layers, test_degree",
-    [(1, 1), (2, 2), (3, 2), (10, 4)],
-    # TO DO: Note need to add (100, 2) here.
-    # This makes the unit test very slow.
+    [(1, 1), (2, 2), (3, 2), (10, 4), (32, 1), (100, 2)],
 )
 def test_basis_exp_len(test_num_layers, test_degree):
-    calc_dict = _full_monomial_basis_term_exponents(
+    calc_exps = _full_monomial_basis_term_exponents(
         test_num_layers, test_degree
     )
-    for i in calc_dict:
-        assert len(i) == test_num_layers
+    assert len(calc_exps) == math.comb(
+        test_num_layers + test_degree, test_degree
+    )
+    for term in calc_exps:
+        assert len(term) == test_num_layers
+        assert sum(term) <= test_degree
+
+
+@pytest.mark.parametrize(
+    "num_layers, degree",
+    [(0, 0), (1, 0), (1, 3), (4, 3), (5, 2), (6, 3)],
+)
+def test_basis_exp_matches_graded_lexicographic_order(num_layers, degree):
+    expected = sorted(
+        (
+            exps
+            for exps in product(range(degree + 1), repeat=num_layers)
+            if sum(exps) <= degree
+        ),
+        key=lambda term: (sum(term), term[::-1]),
+    )
+    assert _full_monomial_basis_term_exponents(num_layers, degree) == expected
+
+
+def test_execute_with_lre_many_layers_low_degree():
+    """Regression test for gh-3204: 32 layers with degree=1 has 33 terms."""
+    q = LineQubit(0)
+    circuit = Circuit([ops.X(q)] * 32)
+    result = execute_with_lre(
+        circuit, lambda _: 1.0, degree=1, fold_multiplier=2
+    )
+    assert np.isclose(result, 1.0)
 
 
 @pytest.mark.parametrize("circuit_type", SUPPORTED_PROGRAM_TYPES.keys())
