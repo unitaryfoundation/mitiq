@@ -49,6 +49,8 @@ def _full_monomial_basis_term_exponents(
         return [()]
 
     exponents: list[tuple[int, ...]] = []
+    # Enumerate layers in reverse, then reverse each degree block to
+    # preserve the original ordering by (sum(term), term[::-1]).
     reversed_layers = range(num_layers - 1, -1, -1)
     for total_degree in range(degree + 1):
         degree_terms: list[tuple[int, ...]] = []
