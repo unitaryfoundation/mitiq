@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from functools import wraps
 
 from mitiq import QPROGRAM, Executor, Observable, PauliString, QuantumResult
+from mitiq.executor.executor import _set_mitigated_return_type
 from mitiq.qse.qse_utils import (
     get_expectation_value_for_observable,
     get_projector,
@@ -124,6 +125,7 @@ def mitigate_executor(
                 for circuit in circuits
             ]
 
+    _set_mitigated_return_type(new_executor, can_batch=executor_obj.can_batch)
     return new_executor
 
 
