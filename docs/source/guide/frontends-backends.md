@@ -60,7 +60,8 @@ Examples for using each of the frameworks to represent the input to a mitigation
 
 ### Braket verbatim boxes
 
-Use `add_verbatim_box` to keep a sequence of gates together during folding.
+Mitiq preserves Braket verbatim boxes during circuit conversion and treats
+each box as a single operation during folding.
 
 ```{code-block} python
 from braket.circuits import Circuit
@@ -75,10 +76,12 @@ The folded circuit contains three boxes in order, holding the original
 sequence, its inverse, and the original sequence again. Check that your
 device accepts the gates and angles in the inverse before submitting it.
 
-Mitiq represents each box as one Cirq operation spanning all circuit qubits.
-Local folding also treats the box as a single operation. To fold individual
-gates, fold the body before wrapping it. If you decompose the operation in
-Cirq, you lose the box boundaries.
+Mitiq cannot partially fold a box. In this example, changing `scale_factor`
+to `2` leaves the circuit unchanged because it contains only one box.
+To fold individual gates, fold `body` before wrapping it in a verbatim box.
+
+In Cirq, each box spans all circuit qubits. Decomposing the operation
+removes the box boundaries.
 
 ## Backends
 
