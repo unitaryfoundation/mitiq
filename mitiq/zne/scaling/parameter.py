@@ -38,8 +38,8 @@ def _get_base_gate(gate: EigenGate) -> EigenGate:
         if isinstance(gate, base_gate):
             return cast(EigenGate, base_gate)
     raise GateTypeException(
-        f"Must have circuit be made of rotation gates. "
-        f"Your gate {gate} may not be supported"
+        f"Unsupported gate {gate}. Parameter scaling requires rotation "
+        "gates, identity gates, or measurements."
     )
 
 
@@ -142,8 +142,8 @@ def scale_parameters(
             else:
                 if not isinstance(gate, EigenGate):
                     raise GateTypeException(
-                        f"Must have circuit be made of rotation gates. "
-                        f"Your gate {gate} may not be supported"
+                        f"Unsupported gate {gate}. Parameter scaling requires "
+                        "rotation gates, identity gates, or measurements."
                     )
                 base_gate = _get_base_gate(gate)
                 param = cast(float, gate.exponent) * np.pi
