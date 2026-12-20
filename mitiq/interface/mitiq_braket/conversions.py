@@ -3,6 +3,7 @@
 # This source code is licensed under the GPL license (v3) found in the
 # LICENSE file in the root directory of this source tree.
 import itertools
+from collections.abc import Sequence
 from typing import cast
 from warnings import warn
 
@@ -12,6 +13,10 @@ import numpy.typing as npt
 from braket.circuits import Circuit as BKCircuit
 from braket.circuits import Instruction
 from braket.circuits import gates as braket_gates
+from braket.circuits.compiler_directives import (
+    EndVerbatimBox,
+    StartVerbatimBox,
+)
 from cirq import Circuit, LineQubit, protocols
 from cirq import ops as cirq_ops
 from cirq.linalg.decompositions import (
@@ -36,19 +41,74 @@ def _raise_cirq_to_braket_error(op: cirq_ops.Operation) -> None:
     )
 
 
+class _VerbatimBox(cirq_ops.Gate):
+    """Keep the original instructions for export and inversion."""
+
+    def __init__(self, body: BKCircuit, wires: tuple[LineQubit, ...]) -> None:
+        self.body = body
+        self.wires = wires
+        self.operations = []
+        for instr in body.instructions:
+            if instr.control or instr.power != 1:
+                _raise_braket_to_cirq_error(instr)
+            self.operations.extend(
+                _translate_braket_instruction_to_cirq_operation(instr)
+            )
+
+    def _num_qubits_(self) -> int:
+        return len(self.wires)
+
+    def _decompose_(
+        self, qubits: Sequence[cirq_ops.Qid]
+    ) -> list[cirq_ops.Operation]:
+        mapping: dict[cirq_ops.Qid, cirq_ops.Qid] = dict(
+            zip(self.wires, qubits)
+        )
+        return [op.transform_qubits(mapping) for op in self.operations]
+
+    def __pow__(self, power: int) -> "_VerbatimBox":
+        if power == -1:
+            return _VerbatimBox(self.body.adjoint(), self.wires)
+        if power == 1:
+            return self
+        return NotImplemented
+
+
 def from_braket(circuit: BKCircuit) -> Circuit:
     """Returns a Cirq circuit equivalent to the input Braket circuit.
 
     Note: The returned Cirq circuit acts on cirq.LineQubit's with indices equal
     to the qubit indices of the Braket circuit.
 
+    Each verbatim box becomes one operation spanning all circuit qubits.
+    This keeps disjoint gates from moving across a box boundary. Folding
+    acts on the entire box. Decomposing it discards the directives.
+
     Args:
         circuit: Braket circuit to convert to a Cirq circuit.
     """
-    return Circuit(
-        _translate_braket_instruction_to_cirq_operation(instr)
-        for instr in circuit.instructions
-    )
+    result = Circuit()
+    box: BKCircuit | None = None
+    for instr in circuit.instructions:
+        if isinstance(instr.operator, StartVerbatimBox):
+            if box is not None:
+                raise ValueError("Nested verbatim boxes are not supported.")
+            box = BKCircuit()
+        elif isinstance(instr.operator, EndVerbatimBox):
+            if box is None or not box.instructions:
+                raise ValueError("Expected a nonempty verbatim box.")
+            wires = tuple(LineQubit(int(q)) for q in sorted(circuit.qubits))
+            result.append(_VerbatimBox(box, wires).on(*wires))
+            box = None
+        elif box is not None:
+            box.add_instruction(instr)
+        else:
+            result.append(
+                _translate_braket_instruction_to_cirq_operation(instr)
+            )
+    if box is not None:
+        raise ValueError("Unclosed verbatim box.")
+    return result
 
 
 def to_braket(circuit: Circuit) -> BKCircuit:
@@ -79,10 +139,17 @@ def to_braket(circuit: Circuit) -> BKCircuit:
             {qubit: LineQubit(next(free)) for qubit in other_qubits}
         )
 
-    return BKCircuit(
-        _translate_cirq_operation_to_braket_instruction(op)
-        for op in circuit.all_operations()
-    )
+    result = BKCircuit()
+    for op in circuit.all_operations():
+        if isinstance(op.gate, _VerbatimBox):
+            mapping = {
+                wire.x: cast(LineQubit, q).x
+                for wire, q in zip(op.gate.wires, op.qubits)
+            }
+            result.add_verbatim_box(op.gate.body, target_mapping=mapping)
+        else:
+            result.add(_translate_cirq_operation_to_braket_instruction(op))
+    return result
 
 
 def _translate_braket_instruction_to_cirq_operation(

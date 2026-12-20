@@ -9,6 +9,10 @@ import pytest
 from braket.circuits import Circuit as BKCircuit
 from braket.circuits import Instruction
 from braket.circuits import gates as braket_gates
+from braket.circuits.compiler_directives import (
+    EndVerbatimBox,
+    StartVerbatimBox,
+)
 from cirq import Circuit, GridQubit, LineQubit, ops, protocols, testing
 
 from mitiq.interface.mitiq_braket.conversions import (
@@ -17,6 +21,7 @@ from mitiq.interface.mitiq_braket.conversions import (
     to_braket,
 )
 from mitiq.utils import _equal
+from mitiq.zne.scaling import fold_gates_at_random, fold_global
 
 
 @pytest.mark.parametrize(
@@ -600,3 +605,73 @@ def test_to_braket_preserves_ionq_zz(theta):
     np.testing.assert_allclose(
         instruction.operator.to_matrix(), protocols.unitary(gate)
     )
+
+
+def test_verbatim_boxes_preserve_boundaries_and_targets():
+    circuit = (
+        BKCircuit()
+        .x(1)
+        .add_verbatim_box(BKCircuit().zz(5, 2, 0.4))
+        .y(3)
+        .add_verbatim_box(BKCircuit().gpi(2, 0.6))
+        .z(1)
+    )
+    converted = from_braket(circuit)
+    assert to_braket(converted) == circuit
+
+    shifted = converted.transform_qubits(lambda q: q + 1)
+    expected = (
+        BKCircuit()
+        .x(2)
+        .add_verbatim_box(BKCircuit().zz(6, 3, 0.4))
+        .y(4)
+        .add_verbatim_box(BKCircuit().gpi(3, 0.6))
+        .z(2)
+    )
+    assert to_braket(shifted) == expected
+
+
+@pytest.mark.parametrize("fold", [fold_global, fold_gates_at_random])
+def test_fold_verbatim_box(fold):
+    body = BKCircuit().gpi(5, 0.5).zz(5, 2, 0.7).gpi2(2, 0.3)
+    circuit = BKCircuit().add_verbatim_box(body)
+    expected = (
+        BKCircuit()
+        .add_verbatim_box(body)
+        .add_verbatim_box(body.adjoint())
+        .add_verbatim_box(body)
+    )
+    folded = fold(circuit, 3)
+    assert folded == expected
+    np.testing.assert_allclose(
+        protocols.unitary(from_braket(folded)), body.to_unitary(), atol=1e-8
+    )
+
+
+@pytest.mark.parametrize(
+    "directives",
+    [
+        [StartVerbatimBox()],
+        [EndVerbatimBox()],
+        [StartVerbatimBox(), EndVerbatimBox()],
+        [StartVerbatimBox(), StartVerbatimBox()],
+    ],
+)
+def test_reject_malformed_verbatim_box(directives):
+    circuit = BKCircuit([Instruction(d) for d in directives])
+    with pytest.raises(ValueError, match="verbatim box"):
+        from_braket(circuit)
+
+
+def test_reject_unsupported_verbatim_modifier():
+    circuit = BKCircuit().add_verbatim_box(BKCircuit().x(0, control=1))
+    with pytest.raises(ValueError, match="Unable to convert"):
+        from_braket(circuit)
+
+
+def test_verbatim_box_powers():
+    circuit = BKCircuit().add_verbatim_box(BKCircuit().zz(0, 1, 0.5))
+    (op,) = from_braket(circuit).all_operations()
+    assert op**1 == op
+    with pytest.raises(TypeError):
+        op**0.5
