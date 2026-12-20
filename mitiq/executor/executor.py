@@ -22,6 +22,23 @@ from mitiq.observable.observable import Observable
 from mitiq.observable.pauli import PauliString
 
 _BATCHED_ORIGINS = frozenset({list, tuple, Iterable, Sequence})
+_FullOutput = tuple[float, dict[str, Any]]
+
+
+def _set_mitigated_return_type(
+    wrapper: Callable[..., Any],
+    *,
+    can_batch: bool,
+    full_output: bool = False,
+) -> None:
+    """Advertise the mitigated result without changing the backend's hints."""
+    # functools.wraps shares the backend's annotations with the wrapper.
+    annotations = wrapper.__annotations__.copy()
+    if full_output:
+        annotations["return"] = list[_FullOutput] if can_batch else _FullOutput
+    else:
+        annotations["return"] = list[float] if can_batch else float
+    wrapper.__annotations__ = annotations
 
 
 def _classify_return_type(
@@ -40,6 +57,10 @@ def _classify_return_type(
     """
     if return_type is None:
         return "float", False
+
+    # A value and its metadata describe one circuit, not a batch.
+    if return_type == _FullOutput:
+        return None, False
 
     origin = get_origin(return_type)
     if origin in _BATCHED_ORIGINS:
@@ -110,16 +131,17 @@ class Executor:
         """Returns True if the executor is recognized as a "batched executor",
         else False.
 
-        The executor is detected as "batched" if and only if it is annotated
-        with a return type that is a subclass of ``Iterable``. Common examples
-        include:
+        A batched executor returns a collection of results. Common return
+        annotations include:
 
         * ``Iterable[QuantumResult]``
         * ``List[QuantumResult]``/``list[QuantumResult]``
         * ``Sequence[QuantumResult]``
         * ``Tuple[QuantumResult]``/``tuple[QuantumResult]``
 
-        Otherwise, it is considered "serial".
+        A ``(value, metadata)`` pair from ``full_output=True`` represents
+        one circuit. Use :meth:`run` to retrieve these pairs or disable
+        ``full_output`` to use :meth:`evaluate`.
 
         Batched executors can *run several quantum programs in a single call*.
 

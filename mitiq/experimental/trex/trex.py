@@ -24,7 +24,7 @@ import numpy as np
 import numpy.typing as npt
 
 from mitiq import QPROGRAM, MeasurementResult
-from mitiq.executor.executor import Executor
+from mitiq.executor.executor import Executor, _set_mitigated_return_type
 from mitiq.experimental.trex.trex_utils import (
     create_calibration_circuits,
     insert_x_before_first_measurement,
@@ -349,6 +349,9 @@ def mitigate_executor(
 
     if not isinstance(executor, Executor):
         update_wrapper(new_executor, executor)
+    _set_mitigated_return_type(
+        new_executor, can_batch=executor_obj.can_batch, full_output=full_output
+    )
     return new_executor
 
 

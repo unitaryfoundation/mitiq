@@ -19,6 +19,7 @@ from mitiq.cdr import (
     linear_fit_function_no_intercept,
 )
 from mitiq.cdr.clifford_utils import is_clifford
+from mitiq.executor.executor import _set_mitigated_return_type
 from mitiq.zne.scaling import fold_gates_at_random
 
 
@@ -275,6 +276,7 @@ def mitigate_executor(
                 for circuit in circuits
             ]
 
+    _set_mitigated_return_type(new_executor, can_batch=executor_obj.can_batch)
     return new_executor
 
 

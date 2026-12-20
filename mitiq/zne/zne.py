@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from functools import wraps
 
 from mitiq import QPROGRAM, Executor, Observable, QuantumResult
+from mitiq.executor.executor import _set_mitigated_return_type
 from mitiq.zne.inference import (
     Factory,
     RichardsonFactory,
@@ -171,6 +172,7 @@ def mitigate_executor(
                 for circuit in circuits
             ]
 
+    _set_mitigated_return_type(new_executor, can_batch=executor_obj.can_batch)
     return new_executor
 
 

@@ -13,6 +13,7 @@ import numpy as np
 
 from mitiq import QPROGRAM, Executor, Observable, QuantumResult
 from mitiq.ddd.insertion import insert_ddd_sequences
+from mitiq.executor.executor import _set_mitigated_return_type
 
 
 def execute_with_ddd(
@@ -206,6 +207,9 @@ def mitigate_executor(
                 for circuit in circuits
             ]
 
+    _set_mitigated_return_type(
+        new_executor, can_batch=executor_obj.can_batch, full_output=full_output
+    )
     return new_executor
 
 
