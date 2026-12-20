@@ -585,3 +585,18 @@ def test_to_braket_assigned_index_avoids_existing_line_qubits():
         {int(t) for instr in braket_circuit.instructions for t in instr.target}
     )
     assert targets == [0, 1]
+
+
+@pytest.mark.parametrize("theta", [1 / 8, -1 / 6])
+def test_to_braket_preserves_ionq_zz(theta):
+    gate = cirq_ionq_ops.ZZGate(theta=theta)
+    circuit = Circuit(gate.on(LineQubit(5), LineQubit(2)))
+
+    (instruction,) = to_braket(circuit).instructions
+
+    assert list(instruction.target) == [5, 2]
+    assert isinstance(instruction.operator, braket_gates.ZZ)
+    assert instruction.operator.angle == pytest.approx(2 * np.pi * theta)
+    np.testing.assert_allclose(
+        instruction.operator.to_matrix(), protocols.unitary(gate)
+    )

@@ -58,6 +58,7 @@ def to_braket(circuit: Circuit) -> BKCircuit:
     carried through unchanged, including in a circuit that mixes them with
     other qubit types; any qubit that is not a ``LineQubit`` is assigned the
     lowest index not already taken by one.
+    IonQ native ZZ gates remain single Braket ZZ gates with angles in radians.
 
     Args:
         circuit: Cirq circuit to convert to a Braket circuit.
@@ -485,6 +486,10 @@ def _translate_two_qubit_cirq_operation_to_braket_instruction(
         ]
 
     # IonQ native gates
+    elif isinstance(op.gate, cirq_ionq_ops.ZZGate):
+        return [
+            Instruction(braket_gates.ZZ(op.gate.theta * 2 * np.pi), [q1, q2])
+        ]
     elif isinstance(op.gate, cirq_ionq_ops.MSGate):
         a0, a1 = op.gate.phi0, op.gate.phi1
         return [
