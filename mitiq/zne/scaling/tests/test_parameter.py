@@ -118,6 +118,27 @@ def test_scale_with_measurement():
     assert _equal(circ, scaled)
 
 
+def test_scale_with_identity():
+    """Tests that identity gates, like the ones the Qiskit conversion adds
+    on idle qubits, are kept unchanged.
+    """
+    qreg = LineQubit.range(2)
+    circ = Circuit([ops.rx(0.3).on(qreg[0]), ops.I.on(qreg[1])])
+    scaled = scale_parameters(
+        circ, scale_factor=2, base_variance=0.001, seed=42
+    )
+    assert len(list(scaled.all_operations())) == 2
+    assert ops.I.on(qreg[1]) in scaled.all_operations()
+
+
+def test_scale_non_eigen_gate():
+    """Tests that gates without a rotation parameter raise a clear error."""
+    qreg = LineQubit.range(1)
+    circ = Circuit([ops.MatrixGate(np.array([[0, 1], [1, 0]])).on(qreg[0])])
+    with pytest.raises(GateTypeException):
+        scale_parameters(circ, scale_factor=2, base_variance=0.001)
+
+
 def test_gate_type():
     qreg = LineQubit.range(3)
     allowed_op = ops.H.on(qreg[0])

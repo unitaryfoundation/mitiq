@@ -222,7 +222,8 @@ def to_qasm(circuit: cirq.Circuit) -> QASMType:
     Returns:
         QASMType: QASM string equivalent to the input Mitiq circuit.
     """
-    # Simplify exponents of gates. For example, H**-1 is simplified to H.
+    # Simplify a copy so exporting does not mutate the caller's circuit.
+    circuit = circuit.copy()
     _simplify_circuit_exponents(circuit)
     return circuit.to_qasm()
 
@@ -284,7 +285,12 @@ def from_qiskit(circuit: qiskit.QuantumCircuit) -> cirq.Circuit:
             "sdg",
             "tdg",
         ]
-        circuit = qiskit.transpile(circuit, basis_gates=BASIS_GATES)
+        # optimization_level=0 only decomposes into BASIS_GATES. Higher
+        # levels can remove a SWAP and keep only the qubit permutation in
+        # the layout, which qasm2.dumps does not write.
+        circuit = qiskit.transpile(
+            circuit, basis_gates=BASIS_GATES, optimization_level=0
+        )
         mitiq_circuit = from_qasm(qasm2.dumps(circuit))
     return mitiq_circuit
 

@@ -56,7 +56,7 @@ def from_pennylane(tape: QuantumTape) -> Circuit:
             "They should be subsequently added by the executor."
         )
 
-    (tape,), _ = qml.decompose(
+    (tape,), _ = qml.transforms.decompose(
         tape, stopping_condition=lambda obj: obj.name in SUPPORTED
     )
     qasm = qml.to_openqasm(
