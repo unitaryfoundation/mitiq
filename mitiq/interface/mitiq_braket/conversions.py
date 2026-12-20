@@ -489,7 +489,9 @@ def _translate_two_qubit_cirq_operation_to_braket_instruction(
         a0, a1 = op.gate.phi0, op.gate.phi1
         return [
             Instruction(
-                braket_gates.MS(a0 * 2 * np.pi, a1 * 2 * np.pi),
+                braket_gates.MS(
+                    a0 * 2 * np.pi, a1 * 2 * np.pi, op.gate.theta * 2 * np.pi
+                ),
                 [q1, q2],
             )
         ]

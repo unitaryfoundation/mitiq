@@ -350,6 +350,7 @@ def test_to_from_braket_common_two_qubit_gates(common_gate):
         ops.CNotPowGate(exponent=-1 / 17),
         ops.CZPowGate(exponent=2 / 7),
         cirq_ionq_ops.MSGate(phi0=1 / 7, phi1=2 / 7),
+        cirq_ionq_ops.MSGate(phi0=1 / 7, phi1=2 / 7, theta=1 / 6),
     ],
 )
 def test_to_from_braket_uncommon_two_qubit_gates(uncommon_gate):
