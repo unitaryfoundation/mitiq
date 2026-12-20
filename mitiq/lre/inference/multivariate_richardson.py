@@ -151,17 +151,13 @@ def multivariate_richardson_coefficients(
     r"""
     Compute the LRE weights of :cite:`Russo_2024_LRE` on a simplex.
 
-    For L chunks, degree d and step h = 2 * fold_multiplier, the nodes
-    are 1 + h * alpha for nonnegative multi-indices with |alpha| <= d.
-    Put x = (scale - 1) / h and x_0 = d - sum(x). The simplex cardinal
-    polynomial at alpha is the product of binom(x_i, alpha_i), including
-    alpha_0 = d - |alpha|. At any other node some coordinate is too
-    small, so that product vanishes. At its own node it equals one.
+    Evaluate each Lagrange basis polynomial at zero noise using the
+    folding pattern of its circuit. This avoids forming the sample
+    matrix and computing potentially large determinants. See the
+    :doc:`LRE theory guide </guide/lre-5-theory>` for the formula.
 
-    At zero scale, x_0 = d + L/h and all other x_i = -1/h. Evaluate
-    these products as rationals and round once per returned coefficient.
-    The resulting floats can still suffer cancellation in the final
-    dot product.
+    Each weight is computed as a rational number and rounded once to a
+    float. The final weighted sum can still suffer from cancellation.
 
     Args:
         input_circuit: Circuit to be scaled.
@@ -176,6 +172,8 @@ def multivariate_richardson_coefficients(
         Weights in the same order as the scaled circuits.
 
     Raises:
+        ValueError: If the degree or fold multiplier is less than one, or
+            the number of chunks is outside the supported range.
         OverflowError: If a weight is too large for a float.
     """
     if degree < 1:

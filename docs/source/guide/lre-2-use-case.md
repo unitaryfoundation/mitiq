@@ -23,7 +23,10 @@ create the noise-scaled circuits) or by chunking a larger circuit to fold groups
 
 ## Disadvantages
 
-When using a large circuit, the number of noise scaled circuits grows polynomially such that the execution time rises because we require the sample matrix to be a square matrix (more details in the [theory](lre-5-theory.md) section).
+For a fixed degree $d$, the number of circuits grows as $\binom{L+d}{d}$
+with the number of layers or chunks $L$. Mitiq computes the weights
+directly, but you still need to estimate one
+[expectation value per folding pattern](lre-5-theory.md).
 
 When reducing the sampling cost by using a larger fold multiplier, the bias for polynomial extrapolation increases as one moves farther away from the zero-noise limit.
 
