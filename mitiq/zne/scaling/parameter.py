@@ -138,7 +138,7 @@ def scale_parameters(
             gate = copy.deepcopy(op.gate)
             qubits = op.qubits
             if isinstance(gate, (MeasurementGate, IdentityGate)):
-                curr_moment.append(gate(*qubits))
+                curr_moment.append(op)
             else:
                 if not isinstance(gate, EigenGate):
                     raise GateTypeException(
