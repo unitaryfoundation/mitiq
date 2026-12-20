@@ -58,6 +58,31 @@ Examples for using each of the frameworks to represent the input to a mitigation
 - {doc}`PennyLane <../examples/pennylane-ibmq-backends>`
 - {doc}`Qibo <../examples/qibo-noisy-simulation>`
 
+### Braket verbatim boxes
+
+Mitiq preserves Braket verbatim boxes during circuit conversion and treats
+each box as a single operation during folding.
+
+```{code-block} python
+from braket.circuits import Circuit
+from mitiq.zne.scaling import fold_global
+
+body = Circuit().gpi(0, 0.5).zz(0, 1, 0.7)
+circuit = Circuit().add_verbatim_box(body)
+folded = fold_global(circuit, scale_factor=3)
+```
+
+The folded circuit contains three boxes in order, holding the original
+sequence, its inverse, and the original sequence again. Check that your
+device accepts the gates and angles in the inverse before submitting it.
+
+Mitiq cannot partially fold a box. In this example, changing `scale_factor`
+to `2` leaves the circuit unchanged because it contains only one box.
+To fold individual gates, fold `body` before wrapping it in a verbatim box.
+
+In Cirq, each box spans all circuit qubits. Decomposing the operation
+removes the box boundaries.
+
 ## Backends
 
 A _backend_ is any simulator or hardware device that can be used to execute programs that are valid `mitiq.QPROGRAM` objects.
