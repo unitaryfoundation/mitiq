@@ -6,7 +6,7 @@
 """Unit tests for scaling noise by inserting identity layers."""
 
 import pytest
-from cirq import Circuit, LineQubit, ops
+from cirq import Circuit, LineQubit, Moment, Simulator, ops
 
 from mitiq.utils import _equal
 from mitiq.zne.scaling.identity_insertion import (
@@ -147,6 +147,23 @@ def test_repeated_scaling_preserves_terminal_measurements():
 
     assert all(circuit.has_measurements() for circuit in scaled_circuits)
     assert input_circ.has_measurements()
+
+
+@pytest.mark.parametrize("scale_factor", [1.0, 3.0])
+def test_repeated_measurement_key_preserves_record_order(
+    scale_factor: float,
+) -> None:
+    """Measurements sharing a key must keep their original record order."""
+    a, b = LineQubit.range(2)
+    circuit = Circuit(
+        Moment(ops.X(a), ops.I(b)),
+        Moment(ops.measure(a, key="m")),
+        Moment(ops.measure(b, key="m")),
+    )
+
+    scaled = insert_id_layers(circuit, scale_factor)
+    result = Simulator().run(scaled, repetitions=1)
+    assert result.records["m"][0, :, 0].tolist() == [1, 0]
 
 
 def test_measurement_only_qubit_does_not_get_identity_layers():
