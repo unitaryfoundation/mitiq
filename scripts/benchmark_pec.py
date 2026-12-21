@@ -715,8 +715,8 @@ def main() -> None:
             )
         from qiskit_ibm_runtime import QiskitRuntimeService
 
-        QiskitRuntimeService.save_account(token=token, overwrite=True)
-        service = QiskitRuntimeService()
+        channel = os.environ.get("IBM_QUANTUM_CHANNEL", "ibm_quantum")
+        service = QiskitRuntimeService(channel=channel, token=token)
         backend = service.least_busy(
             operational=True,
             simulator=False,
