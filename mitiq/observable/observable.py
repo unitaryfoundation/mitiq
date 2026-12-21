@@ -6,7 +6,8 @@
 import copy
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from typing import Any, cast
+from math import fsum
+from typing import cast
 
 import cirq
 import numpy as np
@@ -225,8 +226,111 @@ class Observable:
     def __str__(self) -> str:
         return " + ".join(map(str, self._paulis))
 
-    def __eq__(self, other: Any) -> bool:
-        return np.allclose(self.matrix(), other.matrix())
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, (Observable, PauliString)):
+            return NotImplemented
+
+        # Preserve custom matrix implementations, outside Pauli comparison.
+        base = Observable if isinstance(other, Observable) else PauliString
+        if (
+            type(self).matrix is not Observable.matrix
+            or type(other).matrix is not base.matrix
+        ):
+            left_matrix, right_matrix = self.matrix(), other.matrix()
+            return left_matrix.shape == right_matrix.shape and np.allclose(
+                left_matrix, right_matrix
+            )
+
+        other_paulis = (
+            other._paulis if isinstance(other, Observable) else [other]
+        )
+        left = _comparison_coefficients(self._paulis)
+        right = _comparison_coefficients(other_paulis)
+        if left is None or right is None:
+            return False
+        if left == right:
+            return True
+
+        difference = {
+            pauli: delta
+            for pauli in left.keys() | right.keys()
+            if (delta := left.get(pauli, 0j) - right.get(pauli, 0j)) != 0
+        }
+        if not all(np.isfinite(delta) for delta in difference.values()):
+            return False
+
+        qubits = {q for pauli in left for q in pauli.support()}
+        if qubits != {q for pauli in right for q in pauli.support()}:
+            return _small_pauli_difference(difference)
+
+        order = sorted(qubits)
+        # Form A - B before materializing matrices, so a small difference
+        # cannot vanish amid large terms shared by both operands.
+        entry_error = np.abs(_comparison_matrix(difference, order))
+        scale = np.abs(_comparison_matrix(right, order))
+        return bool(
+            np.all(
+                np.isfinite(entry_error)
+                & np.isfinite(scale)
+                & (entry_error <= 1e-8 + 1e-5 * scale)
+            )
+        )
+
+
+def _comparison_coefficients(
+    paulis: Iterable[PauliString],
+) -> dict[PauliString, complex] | None:
+    # Collections need not combine duplicate terms before comparison.
+    groups: defaultdict[PauliString, list[complex]] = defaultdict(list)
+    for pauli in paulis:
+        groups[pauli.with_coeff(1)].append(pauli.coeff)
+    coefficients = {}
+    for pauli, values in groups.items():
+        try:
+            coeff = complex(
+                fsum(c.real for c in values), fsum(c.imag for c in values)
+            )
+        except (ValueError, OverflowError):
+            return None
+        if not np.isfinite(coeff):
+            return None
+        if coeff != 0:
+            coefficients[pauli] = coeff
+    return coefficients
+
+
+def _comparison_matrix(
+    coefficients: dict[PauliString, complex], order: list[int]
+) -> npt.NDArray[np.complex128]:
+    n = 2 ** len(order)
+    matrix = np.zeros((n, n), dtype=np.complex128)
+    # Both operands use the same physical basis and a stable term order.
+    ordered_paulis = sorted(
+        coefficients, key=lambda p: (sorted(p.support()), p.spec)
+    )
+    for pauli in ordered_paulis:
+        matrix += coefficients[pauli] * pauli.matrix(order)
+    return matrix
+
+
+def _small_pauli_difference(difference: dict[PauliString, complex]) -> bool:
+    # Different flip sets occupy disjoint matrix entries. Certify absolute
+    # closeness without constructing a matrix over the union of supports.
+    bounds: defaultdict[frozenset[cirq.Qid], complex] = defaultdict(complex)
+    for pauli, delta in difference.items():
+        flips = frozenset(
+            q for q, gate in pauli._pauli.items() if gate in (cirq.X, cirq.Y)
+        )
+        if sum(gate == cirq.Y for gate in pauli._pauli.values()) % 2:
+            delta *= 1j
+        bounds[flips] += complex(abs(delta.real), abs(delta.imag))
+    # Check the nonnegative components first: taking abs() of a large
+    # finite complex bound can overflow before it can be rejected.
+    atol = 1e-8
+    return all(
+        bound.real <= atol and bound.imag <= atol and abs(bound) <= atol
+        for bound in bounds.values()
+    )
 
 
 def _combine_duplicate_pauli_strings(
