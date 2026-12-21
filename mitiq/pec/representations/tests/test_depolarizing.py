@@ -17,6 +17,7 @@ from cirq import (
     H,
     LineQubit,
     MeasurementGate,
+    NamedQubit,
     X,
     Y,
     Z,
@@ -157,6 +158,28 @@ def test_three_qubit_local_depolarizing_representation_error():
             Circuit(CCNOT(q0, q1, q2)),
             0.05,
         )
+
+
+@pytest.mark.parametrize(
+    "represent",
+    [
+        represent_operation_with_global_depolarizing_noise,
+        represent_operation_with_local_depolarizing_noise,
+    ],
+)
+@pytest.mark.parametrize(
+    "low, high",
+    [
+        # Iterating a frozenset puts LineQubit(8) before LineQubit(1).
+        (LineQubit(1), LineQubit(8)),
+        # NamedQubit hashes change with PYTHONHASHSEED (issue #3198).
+        (NamedQubit("q_0"), NamedQubit("q_1")),
+    ],
+)
+def test_two_qubit_representation_follows_qubit_order(represent, low, high):
+    representation = represent(Circuit(CNOT(high, low)), 0.1)
+    first_pauli_term = representation.noisy_operations[1].circuit
+    assert list(first_pauli_term.all_operations())[-1] == X(low)
 
 
 @pytest.mark.parametrize("circuit_type", ["cirq", "qiskit", "pyquil"])
