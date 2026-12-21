@@ -12,6 +12,7 @@ import numpy.typing as npt
 import qiskit
 from qiskit import QuantumCircuit
 from qiskit.providers import Backend
+from qiskit.result import Counts
 from qiskit_aer import AerSimulator
 
 # Noise simulation packages
@@ -19,6 +20,7 @@ from qiskit_aer.noise import NoiseModel
 from qiskit_aer.noise.errors.standard_errors import depolarizing_error
 
 from mitiq import Executor, MeasurementResult, Observable
+from mitiq.interface.mitiq_qiskit.conversions import _measurement_order
 
 
 def initialized_depolarizing_noise(noise_level: float) -> NoiseModel:
@@ -204,7 +206,9 @@ def sample_bitstrings(
             density matrix simulator is used with ``optimization_level=0``.
         shots: The number of measurements.
         measure_all: If True, measurement gates are applied to all qubits.
-        qubit_indices: Optional qubit indices associated to bitstrings.
+        qubit_indices: Labels for Qiskit count strings from left to right.
+            If omitted and each classical bit measures a distinct qubit
+            once, the columns are returned in increasing qubit order.
 
     Returns:
         The measured bitstrings casted as a Mitiq :class:`.MeasurementResult`
@@ -235,9 +239,28 @@ def sample_bitstrings(
         )
 
     counts = job.result().get_counts(circuit)
+    clbits = None
+    if qubit_indices is None:
+        wiring = _measurement_order(circuit)
+        by_clbit = {
+            circuit.find_bit(c).index: circuit.find_bit(q).index
+            for q, c in wiring
+        }
+        # Only infer labels for one-to-one wiring with no unused bits.
+        if len(wiring) == circuit.num_clbits == len(set(by_clbit.values())):
+            clbits = sorted(by_clbit, key=by_clbit.__getitem__)
+            qubit_indices = tuple(by_clbit[c] for c in clbits)
+            # Formatted count strings can omit unregistered classical bits.
+            if not isinstance(counts, Counts):
+                counts = Counts(counts)
+            counts = counts.int_outcomes()
+
     bitstrings = []
     for key, val in counts.items():
-        bitstring = [int(c) for c in key]
+        if clbits is None:
+            bitstring = [int(c) for c in key]
+        else:
+            bitstring = [(key >> c) & 1 for c in clbits]
         for _ in range(val):
             bitstrings.append(bitstring)
     return MeasurementResult(
