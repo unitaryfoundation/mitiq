@@ -147,7 +147,7 @@ The two-moment gap on `q1` counts as one window. The `xyxy` rule needs
 four moments, so no sequence is inserted. The log output is:
 
 ```text
-INFO:mitiq.ddd.insertion:DDD found 1 idle windows of at least 2 moments and inserted 0 sequences.
+INFO:mitiq.ddd.insertion:DDD: idle windows of at least 2 moments: 1, sequences inserted: 0
 ```
 
 ```{note}

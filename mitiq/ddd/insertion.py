@@ -159,10 +159,9 @@ def _insert_ddd_sequences(
                 ddd_sequence = cirq_rule(slack_length).transform_qubits(
                     {LineQubit(0): qubits[row_index]}
                 )
-                sequence_operations = list(ddd_sequence.all_operations())
-                if sequence_operations:
-                    num_sequences_inserted += 1
-                for idx, op in enumerate(sequence_operations):
+                for idx, op in enumerate(ddd_sequence.all_operations()):
+                    if idx == 0:
+                        num_sequences_inserted += 1
                     moment = circuit_with_ddd[moment_idx + idx]
                     op_to_replace = moment.operation_at(*op.qubits)
 
@@ -173,8 +172,7 @@ def _insert_ddd_sequences(
                         op
                     )
     logger.info(
-        "DDD found %d idle windows of at least 2 moments "
-        "and inserted %d sequences.",
+        "DDD: idle windows of at least 2 moments: %d, sequences inserted: %d",
         num_idle_windows,
         num_sequences_inserted,
     )
