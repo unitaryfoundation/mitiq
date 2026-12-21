@@ -13,7 +13,13 @@ import cirq
 import numpy as np
 import pytest
 
-from mitiq import SUPPORTED_PROGRAM_TYPES, Executor, MeasurementResult
+from mitiq import (
+    SUPPORTED_PROGRAM_TYPES,
+    Executor,
+    MeasurementResult,
+    Observable,
+    PauliString,
+)
 from mitiq.benchmarks import generate_rb_circuits
 from mitiq.calibration import Calibrator, Settings, execute_with_mitigation
 from mitiq.calibration.calibrator import (
@@ -22,7 +28,7 @@ from mitiq.calibration.calibrator import (
     convert_to_expval_executor,
 )
 from mitiq.calibration.settings import Strategy
-from mitiq.interface import convert_to_mitiq
+from mitiq.interface import convert_from_mitiq, convert_to_mitiq
 from mitiq.pec.representations import (
     represent_operation_with_local_biased_noise,
     represent_operation_with_local_depolarizing_noise,
@@ -399,6 +405,40 @@ def test_execute_with_mitigation(monkeypatch):
     assert 0 <= expval <= 1.5
 
 
+@pytest.mark.parametrize("frontend", ["cirq", "qiskit"])
+def test_execute_with_mitigation_pec(frontend):
+    settings = Settings(
+        benchmarks=[{"circuit_type": "ghz", "num_qubits": 2}],
+        strategies=[
+            dict(
+                light_pec_settings.technique_params[0],
+                noise_level=0,
+                num_samples=1,
+            )
+        ],
+    )
+    cal = Calibrator(
+        MagicMock(return_value=MeasurementResult(["00"])),
+        frontend=frontend,
+        settings=settings,
+    )
+    cal.run()
+    circuit = convert_from_mitiq(
+        cirq.Circuit(cirq.CNOT(*cirq.LineQubit.range(2))), frontend
+    )
+
+    def density_matrix(program) -> np.ndarray:
+        converted, program_type = convert_to_mitiq(program)
+        assert program_type == frontend
+        return cirq.final_density_matrix(converted)
+
+    assert cal.execute_with_mitigation(circuit, lambda _: 0.5) == 0.5
+    observable = Observable(PauliString("ZZ", coeff=-1))
+    assert (
+        cal.execute_with_mitigation(circuit, density_matrix, observable) == -1
+    )
+
+
 def test_execute_with_mitigation_declined(monkeypatch):
     cal = Calibrator(damping_execute, frontend="cirq")
 
@@ -639,3 +679,43 @@ def test_calibrator_custom_ideal_distribution():
     problem = cal.problems[0]
     assert problem.ideal_distribution == {"1": 1.0}
     assert cal.get_cost() == {"noisy_executions": 3, "ideal_executions": 1}
+
+
+@pytest.mark.parametrize("provide_ideal", [False, True])
+def test_calibrator_aligns_bitstrings_by_qubit_index(
+    provide_ideal: bool,
+) -> None:
+    q0, q1 = cirq.LineQubit(2), cirq.LineQubit(5)
+    benchmark = {
+        "circuit_type": "custom",
+        "circuit": cirq.Circuit(cirq.X(q0), cirq.I(q1)),
+    }
+    if provide_ideal:
+        benchmark["ideal_distribution"] = {"10": 1.0}
+
+    def execute(circuit: cirq.Circuit) -> MeasurementResult:
+        result = cirq.Simulator().run(circuit, repetitions=1)
+        bits = next(iter(result.measurements.values()))
+        return MeasurementResult(bits[:, ::-1], qubit_indices=(5, 2))
+
+    settings = Settings(
+        benchmarks=[benchmark],
+        strategies=[
+            {
+                "technique": "zne",
+                "scale_noise": fold_global,
+                "factory": LinearFactory([1.0, 3.0]),
+            }
+        ],
+    )
+    cal = Calibrator(
+        execute,
+        frontend="cirq",
+        settings=settings,
+        ideal_executor=None if provide_ideal else execute,
+    )
+    cal.run()
+
+    assert cal.problems[0].ideal_distribution == {"10": 1.0}
+    assert cal.results.noisy[0, 0] == 1.0
+    assert cal.results.mitigated[0, 0] == pytest.approx(1.0)

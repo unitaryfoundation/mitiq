@@ -64,11 +64,20 @@ def valid_bitstrings(
             f"Got {max_hamming_weight}."
         )
 
-    bitstrings = [
-        bin(i)[2:].zfill(num_qubits)
-        for i in range(2**num_qubits)
-        if bin(i).count("1") <= (max_hamming_weight or num_qubits)
-    ]
+    if not max_hamming_weight or max_hamming_weight >= num_qubits:
+        return [bin(i)[2:].zfill(num_qubits) for i in range(2**num_qubits)]
+
+    bitstrings = []
+    mask = 0
+    stop = 1 << num_qubits
+    while mask < stop:
+        bitstrings.append(bin(mask)[2:].zfill(num_qubits))
+        if mask.bit_count() + 1 > max_hamming_weight:
+            # Smaller increments would add ones below the lowest set bit.
+            # Carry through that bit to reach the next valid mask.
+            mask += mask & -mask
+        else:
+            mask += 1
     return bitstrings
 
 

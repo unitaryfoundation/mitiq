@@ -8,8 +8,9 @@ extrapolation as defined in :cite:`Russo_2024_LRE`.
 """
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from copy import deepcopy
+from operator import index as integer_index
 from typing import Any
 
 import numpy as np
@@ -93,6 +94,16 @@ def _get_chunks(
     ]
 
 
+def _folding_patterns(
+    num_layers: int, degree: int
+) -> Iterator[tuple[int, ...]]:
+    """Yield repeated layer indices in the order used for LRE circuits."""
+    for total in range(integer_index(degree) + 1):
+        yield from itertools.combinations_with_replacement(
+            range(num_layers), total
+        )
+
+
 @accept_any_qprogram_as_input
 def get_scale_factor_vectors(
     input_circuit: Circuit,
@@ -121,25 +132,17 @@ def get_scale_factor_vectors(
     circuit_chunks = _get_chunks(input_circuit, num_chunks)
     num_layers = len(circuit_chunks)
 
-    # Find the exponents of all the monomial terms required for the folding
-    # pattern.
-    pattern_full = []
-    for i in range(degree + 1):
-        for j in itertools.combinations_with_replacement(range(num_layers), i):
-            pattern = np.zeros(num_layers, dtype=int)
-            # Get the monomial terms in graded lexicographic order.
-            for index in j:
-                pattern[index] += 1
-            # Use the fold multiplier on the folding pattern to determine which
-            # layers will be scaled.
-            pattern_full.append(tuple(fold_multiplier * pattern))
-
-    # Get the scale factor vectors.
-    # The layers are scaled as 2n+1 due to unitary folding.
-    return [
-        tuple(2 * num_folds + 1 for num_folds in pattern)
-        for pattern in pattern_full
-    ]
+    # Keep the node coordinates in Python integers even for large folds.
+    if isinstance(fold_multiplier, np.generic):
+        fold_multiplier = fold_multiplier.item()
+    step = 2 * fold_multiplier
+    vectors: list[tuple[Any, ...]] = []
+    for pattern in _folding_patterns(num_layers, degree):
+        scales = [1] * num_layers
+        for index in pattern:
+            scales[index] += step
+        vectors.append(tuple(scales))
+    return vectors
 
 
 def _multivariate_layer_scaling(

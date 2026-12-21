@@ -13,83 +13,100 @@ kernelspec:
 
 # What is the theory behind LRE?
 
-Similar to [ZNE](zne.md), LRE works in two steps:
+Layerwise Richardson extrapolation (LRE) treats the noise scale of each
+circuit layer as a separate variable {cite}`Russo_2024_LRE`. You can also
+[group layers into chunks](lre-3-options.md#chunking-a-circuit-into-fewer-layers)
+and use one variable per chunk.
 
-- **Step 1:** Intentionally create multiple noise-scaled but logically equivalent circuits by scaling each layer or chunk of the input circuit through unitary folding.
+## Choose the scale factors
 
-- **Step 2:** Extrapolate to the noiseless limit using multivariate richardson extrapolation.
+Let $L$ be the number of layers or chunks and $d$ the degree of the
+extrapolating polynomial. Each [unitary fold](zne-5-theory.md) adds two
+copies of a layer, one inverted and one forward. With `fold_multiplier`
+equal to $m$, the step between scale factors is $h = 2m$.
 
-The noise-scaled circuits in ZNE are scaled by the user choosing which layers of the input circuit to fold whereas in LRE
-each noise-scaled circuit scales the layers in the input circuit in a specific pattern.
-LRE leverages the flexible configuration space of layerwise unitary folding, allowing for a more nuanced mitigation of errors by treating the noise level of each layer of the quantum circuit as an independent variable.
+A folding pattern $\boldsymbol{\alpha}$ assigns a nonnegative integer
+$\alpha_j$ to each layer $j$. Mitiq generates all patterns with
+$|\boldsymbol{\alpha}| = \sum_{j=1}^L \alpha_j \le d$. Each pattern gives
+one circuit with scale factors $\lambda_j = 1 + h\alpha_j$.
 
-## Step 1: Create noise-scaled circuits
+For example, with two layers, `degree=2`, and `fold_multiplier=1`, Mitiq
+generates six circuits. The last column gives the weight for each circuit
+in the order returned by {func}`.get_scale_factor_vectors`.
 
-The goal is to create noise-scaled circuits of different depths where the layers in each circuit are scaled in a specific pattern as a result of [unitary folding](zne-5-theory.md).
-This pattern is described by the vector of scale factor vectors which are generated after the fold multiplier and degree for multivariate Richardson extrapolation are chosen.
+| Folding pattern | Scale factors | Weight |
+| --- | --- | ---: |
+| $(0, 0)$ | $(1, 1)$ | $3$ |
+| $(1, 0)$ | $(3, 1)$ | $-3/2$ |
+| $(0, 1)$ | $(1, 3)$ | $-3/2$ |
+| $(2, 0)$ | $(5, 1)$ | $3/8$ |
+| $(1, 1)$ | $(3, 3)$ | $1/4$ |
+| $(0, 2)$ | $(1, 5)$ | $3/8$ |
 
-Suppose we're interested in the value of some observable of a circuit $C$ that has $l$ layers.
-For each layer $0 \leq L \leq l$ we can choose a scale factor for how much to scale that particular layer.
-Thus a vector $\lambda \in \mathbb{R}^l_+$ corresponds to a folding configuration where $\lambda_0$ corresponds to the scale factor for the first layer, and $\lambda_{l - 1}$ is the scale factor to apply on the circuits final layer.
+In general, the [stars and bars formula](https://en.wikipedia.org/wiki/Stars_and_bars_%28combinatorics%29)
+gives $N = \binom{L+d}{d}$ patterns. This is also the number of monomials
+of total degree at most $d$ in $L$ variables.
 
-Fix the number of noise-scaled circuits we wish to generate at $M\in\mathbb{N}$.
-Define $\Lambda = (λ_1, λ_2, \ldots, λ_M)^T$ to be the collection of scale factors and let $(C_{λ_1}, C_{λ_2}, \ldots, C_{λ_M})^T$ denote the noise-scaled circuits corresponding to each scale factor.
+## Extrapolate to zero noise
 
-After $d$ is fixed as the degree of the multivariate polynomial, we define $M_j(λ_i, d)$ to be the terms in the polynomial arranged in increasing order.
-In general, the number of monomial terms with $l$ variables up to degree $d$ can be determined
-through the [stars and bars method](https://en.wikipedia.org/wiki/Stars_and_bars_%28combinatorics%29).
+Let $z_i$ be the expectation value measured on circuit $i$. LRE estimates
+the expectation value at zero noise as a weighted sum
+$O_{\mathrm{LRE}} = \sum_{i=1}^N \eta_i z_i$. The weights must reproduce
+the value of each monomial at zero. They sum to one for the constant
+term and cancel every nonconstant term through degree $d$.
 
-For example, if $C$ has 2 layers, the degree of the extrapolating polynomial is 2, the basis of monomials contains 6 terms: $\{1, λ_1, λ_2, {λ_1}^2, λ_1 \cdot λ_2, {λ_2}^2 \}$.
+In the two-layer example, the monomials are
+$1, \lambda_1, \lambda_2, \lambda_1^2, \lambda_1\lambda_2, \lambda_2^2$.
+Evaluating them at each scale vector gives one row of the
+{func}`.sample_matrix` $A$. For instance, the row for $(3, 1)$ is
+$(1, 3, 1, 9, 3, 1)$.
 
-$$
-\text{total number of terms in the monomial basis with max degree } d = \binom{d + l}{d}
-$$
-
-As the choice for the degree of the extrapolating polynomial is 2, we search for the number of terms with total degree 2 using the following formula:
-
-$$
-\text{number of terms in the monomial basis with total degree } d = \binom{d + l - 1}{d}
-$$
-
-Terms with total degree 2 are 3 calculated by $\binom{2 + 2 -1}{2} = 3$ and correspond to $\{{λ_1}^2, λ_1 \cdot λ_2, {λ_2}^2 \}$.
-
-Similarly, number of terms with total degree 1 and 0 can be calculated as $\binom{1 + 2 -1}{1} = 2:\{λ_1, λ_2\}$ and $\binom{0 + 2 -1}{0}= 1: \{1\}$ respectively.
-
-These terms in the monomial basis define the rows of the square sample matrix as shown below:
-
-$$
-\mathbf{A}(\Lambda, d) =
-\begin{bmatrix}
-    M_1(λ_1, d) & M_2(λ_1, d) & \cdots & M_N(λ_1, d) \\
-    M_1(λ_2, d) & M_2(λ_2, d) & \cdots & M_N(λ_2, d) \\
-    \vdots & \vdots & \ddots & \vdots \\
-    M_1(λ_N, d) & M_2(λ_N, d) & \cdots & M_N(λ_N, d)
-\end{bmatrix}
-$$
-
-For our example circuit of $l=2$ and $d=2$, each row defined by the generic monomial terms $\{M_1(λ_i, d), M_2(λ_i, d), \ldots, M_N(λ_i, d)\}$ in the sample matrix $\mathbf{A}$ will instead be replaced by $\{1, λ_1, λ_2, {λ_1}^2, λ_1 \cdot λ_2, {λ_2}^2 \}$.
-
-Here, each monomial term in the sample matrix $\mathbf{A}$ is then evaluated using the values in the scale factor vectors. In Step 2, this sample matrix will be utilized to obtain our mitigated expectation value.
-
-## Step 2: Extrapolate to the noiseless limit
-
-Each noise scaled circuit $C_{λ_i}$ has an expectation value $\langle O(λ_i) \rangle$ associated with it such that we can define a vector of the noisy expectation values $z = (\langle O(λ_1) \rangle, \langle O(λ_2) \rangle, \ldots, \langle O(λ_M)\rangle)^T$.
-These values can then be combined via a linear combination to estimate the ideal value $variable$.
+With the constant term first, the weights satisfy
+$A^T\boldsymbol{\eta} = (1, 0, \ldots, 0)^T$. Equivalently, replace row
+$i$ of $A$ with $(1, 0, \ldots, 0)$ to obtain $B_i$. Then
 
 $$
-O_{\mathrm{LRE}} = \sum_{i=1}^{M} \eta_i \langle O(λ_i) \rangle.
+\eta_i = \frac{\det B_i}{\det A}.
 $$
 
-Finding the coefficients in the linear combination becomes a problem solvable through a system of linear equations $\mathbf{A} c = z$ where $c$ is the coefficients vector $(\eta_1, \eta_2, \ldots, \eta_N)^T$, $z$ is the vector of the noisy expectation values and $\mathbf{A}$ is the sample matrix evaluated using the values in the scale factor vectors.
+## How Mitiq computes the weights
 
-The [general multivariate Lagrange interpolation polynomial](https://www.siam.org/media/wkvnvame/a_simple_expression_for_multivariate.pdf) is defined by a new matrix $\mathbf{B}_i$ obtained by replacing the $i$-th row of the sample matrix $\mathbf{A}$ with monomial terms evaluated using the generic variable λ. Thus, matrix $\mathbf{B}_i$ represents an interpolating polynomial in variable λ of degree $d$. As we only need to find the noiseless expectation value, we can skip calculating the full vector of linear combination coefficients if we use the [Lagrange interpolation formula](https://files.eric.ed.gov/fulltext/EJ1231189.pdf) evaluated at $λ = 0$ i.e. the zero-noise limit.
+The determinants can overflow even when the weights are small.
+{func}`.multivariate_richardson_coefficients` computes the same weights
+directly from the folding patterns, without building the sample matrix.
 
-To get the matrix $\mathbf{B}_i(\mathbf{0})$, replace the $i$-th row of the sample matrix $\mathbf{A}$ by $\mathbf{e}_i=(1, 0, \ldots, 0)$ where except $M_1(0, d) = 1$ all the other monomial terms are zero when $λ=0$.
+Rescale each coordinate to $x_j = (\lambda_j - 1)/h$. At a sampled
+point, $x_j = \alpha_j$. Add one coordinate to make the sum equal to $d$.
 
 $$
-O_{\rm LRE} = \sum_{i=1}^M \langle O (\boldsymbol{\lambda}_i)\rangle  \frac{\det \left(\mathbf{B}_i (\boldsymbol{0}) \right)}{\det \left(\mathbf{A}\right)}
+x_0 = d - \sum_{j=1}^L x_j, \qquad
+\alpha_0 = d - |\boldsymbol{\alpha}|.
 $$
 
-To summarize, based on a user's choice of degree of extrapolating polynomial for some circuit, expectation values from noise scaled circuits created in a specific pattern along with multivariate Lagrange interpolation of the sample matrix evaluated using the scale factor vectors are used to find error mitigated expectation value.
+These points lie on a simplex. For each pattern, the corresponding
+Lagrange basis polynomial is
 
-Additional details on the LRE functionality are available in the [API-doc](https://mitiq.readthedocs.io/en/stable/apidoc.html#module-mitiq.lre.multivariate_scaling.layerwise_folding).
+$$
+P_{\boldsymbol{\alpha}}(x) =
+\prod_{j=0}^L \binom{x_j}{\alpha_j}.
+$$
+
+Here $\binom{x}{k} = x(x-1)\cdots(x-k+1)/k!$ for $k>0$, and
+$\binom{x}{0}=1$. At the pattern's own point every factor is one.
+At any other sampled point, at least one coordinate is smaller than
+$\alpha_j$ because the coordinates sum to the same total. That factor
+is zero, so the polynomial selects exactly one circuit's result.
+
+At zero noise, all $\lambda_j=0$, so $x_j=-1/h$ for $j\ge 1$ and
+$x_0=d+L/h$. Evaluating the polynomial there gives the weight
+
+$$
+\eta_{\boldsymbol{\alpha}} =
+\binom{d+L/h}{d-|\boldsymbol{\alpha}|}
+\prod_{j=1}^L \binom{-1/h}{\alpha_j}.
+$$
+
+For example, the pattern $(1, 0)$ in the table has weight
+$\binom{3}{1}\binom{-1/2}{1}\binom{-1/2}{0}=-3/2$.
+Mitiq uses exact rational arithmetic until it converts each weight to a
+floating-point number. Cancellation can still affect the final weighted sum.

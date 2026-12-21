@@ -238,7 +238,10 @@ def _replace(
         [op.gate.exponent * np.pi for op in non_clifford_ops]  # type: ignore
     )
     if method == "closest":
-        clifford_angles = closest_clifford(non_clifford_angles)
+        clifford_angles = closest_clifford(
+            non_clifford_angles,
+            random_state=cast(np.random.RandomState, random_state),
+        )
 
     elif method == "uniform":
         clifford_angles = random_clifford(
