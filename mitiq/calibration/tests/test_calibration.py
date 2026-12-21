@@ -229,6 +229,41 @@ def test_get_cost():
     assert cost["ideal_executions"] == 0
 
 
+@pytest.mark.parametrize("num_to_average", [None, 1, 10])
+def test_get_cost_matches_zne_executions(num_to_average):
+    """The reported cost includes the repetitions of each scale factor."""
+    strategy = {
+        "technique": "zne",
+        "scale_noise": fold_global,
+        "factory": RichardsonFactory([1.0, 3.0, 5.0]),
+    }
+    if num_to_average is not None:
+        strategy["num_to_average"] = num_to_average
+    cal = Calibrator(
+        MagicMock(return_value=MeasurementResult([[0, 0]])),
+        frontend="cirq",
+        settings=Settings(
+            benchmarks=[{"circuit_type": "ghz", "num_qubits": 2}],
+            strategies=[strategy],
+        ),
+    )
+    zne_executions = 3 * (num_to_average or 1)
+
+    breakdown = cal.get_cost_breakdown()
+    assert [row["noisy_executions"] for row in breakdown] == [
+        zne_executions,
+        1,
+    ]
+    cost = cal.get_cost()
+    assert cost == {
+        "noisy_executions": zne_executions + 1,
+        "ideal_executions": 0,
+    }
+
+    cal.run()
+    assert len(cal.executor.executed_circuits) == cost["noisy_executions"]
+
+
 def test_get_cost_breakdown():
     cal = Calibrator(damping_execute, frontend="cirq", settings=settings)
     breakdown = cal.get_cost_breakdown()
