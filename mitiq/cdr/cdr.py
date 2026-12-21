@@ -5,12 +5,13 @@
 
 """API for using Clifford Data Regression (CDR) error mitigation."""
 
+import warnings
 from collections.abc import Callable, Sequence
 from functools import wraps
 from typing import Any
 
 import numpy as np
-from scipy.optimize import curve_fit
+from scipy.optimize import OptimizeWarning, curve_fit
 
 from mitiq import QPROGRAM, Executor, Observable, QuantumResult
 from mitiq.cdr import (
@@ -21,6 +22,15 @@ from mitiq.cdr import (
 from mitiq.cdr.clifford_utils import is_clifford
 from mitiq.executor.executor import _set_mitigated_return_type
 from mitiq.zne.scaling import fold_gates_at_random
+
+_FIT_WARNING = (
+    "The CDR fit is ill-conditioned: the training data may not determine"
+    " every fit parameter, so the mitigated value may be wrong. This happens"
+    " when every training circuit gives the same expectation value, or when"
+    " there are no more training circuits than fit parameters. Try more"
+    " training circuits, a larger fraction_non_clifford, or another fit"
+    " function."
+)
 
 
 def execute_with_cdr(
@@ -158,12 +168,17 @@ def execute_with_cdr(
     ideal_results = np.array(results)
 
     # Do the regression.
-    fitted_params, _ = curve_fit(
-        lambda x, *params: fit_function(x, params),
-        noisy_results[1:, :].T,
-        ideal_results,
-        p0=np.zeros(num_fit_parameters),
-    )
+    with warnings.catch_warnings():
+        # Replaced below by a warning that names the CDR cause.
+        warnings.simplefilter("ignore", OptimizeWarning)
+        fitted_params, params_cov = curve_fit(
+            lambda x, *params: fit_function(x, params),
+            noisy_results[1:, :].T,
+            ideal_results,
+            p0=np.zeros(num_fit_parameters),
+        )
+    if not np.all(np.isfinite(params_cov)):
+        warnings.warn(_FIT_WARNING, stacklevel=2)
     return fit_function(noisy_results[0, :], fitted_params)
 
 
