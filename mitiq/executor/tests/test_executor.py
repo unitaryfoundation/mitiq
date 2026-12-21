@@ -5,6 +5,7 @@
 
 """Unit tests for Collector."""
 
+import re
 from random import choices
 from typing import Any, get_type_hints
 
@@ -441,6 +442,7 @@ def test_executor_unknown_type():
         match="Could not parse executed results",
     ):
         executor.evaluate(circuit, obs)
+    assert executor.calls_to_executor == 0
 
 
 _x = cirq.Circuit(cirq.X(cirq.LineQubit(0)))
@@ -498,3 +500,36 @@ def test_mitigated_executor(technique, kwargs, density, shots):
         value, metadata = runner.run([_x])[0]
         assert value == pytest.approx(-1)
         assert isinstance(metadata, dict)
+
+
+@pytest.mark.parametrize("batched", [False, True], ids=["serial", "batched"])
+def test_evaluate_rejects_full_output_before_running(batched):
+    executed = []
+
+    def serial(circuit) -> float:
+        executed.append(circuit)
+        return 1.0
+
+    def batch(circuits) -> list[float]:
+        return [serial(circuit) for circuit in circuits]
+
+    full = pec.mitigate_executor(
+        batch if batched else serial,
+        representations=[_rep],
+        num_samples=3,
+        full_output=True,
+    )
+    runner = Executor(full)
+    result = tuple[float, dict[str, Any]]
+    message = (
+        "Could not parse executed results from executor with type "
+        f"{list[result] if batched else result}."
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        runner.evaluate(_x)
+    assert executed == []
+
+    value, metadata = runner.run([_x])[0]
+    assert value == pytest.approx(1.0)
+    assert isinstance(metadata, dict)
+    assert len(executed) == 3
