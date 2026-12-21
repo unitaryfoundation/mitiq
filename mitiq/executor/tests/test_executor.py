@@ -6,6 +6,7 @@
 """Unit tests for Collector."""
 
 from random import choices
+from typing import Any, get_type_hints
 
 import cirq
 import numpy as np
@@ -13,8 +14,9 @@ import pyquil
 import pytest
 from qiskit import QuantumCircuit
 
-from mitiq import MeasurementResult
+from mitiq import MeasurementResult, cdr, ddd, lre, pec, qse, zne
 from mitiq.executor.executor import Executor
+from mitiq.experimental import trex
 from mitiq.interface.mitiq_cirq import (
     compute_density_matrix,
     sample_bitstrings,
@@ -405,3 +407,60 @@ def test_executor_unknown_type():
         match="Could not parse executed results",
     ):
         executor.evaluate(circuit, obs)
+
+
+_x = cirq.Circuit(cirq.X(cirq.LineQubit(0)))
+_z = Observable(PauliString("Z"))
+_rep = pec.represent_operation_with_global_depolarizing_noise(_x, 0.0)
+
+
+@pytest.mark.parametrize(
+    "density, shots",
+    [
+        (executor_density_matrix_typed, executor_measurements_typed),
+        (executor_density_matrix_batched, executor_measurements_batched),
+    ],
+    ids=["serial", "batched"],
+)
+@pytest.mark.parametrize(
+    "technique, kwargs",
+    [
+        (zne, {}),
+        (lre, dict(degree=1, fold_multiplier=1)),
+        (cdr, dict(simulator=executor_density_matrix_typed)),
+        (qse, dict(check_operators=[PauliString("I")], code_hamiltonian=_z)),
+        (pec, dict(representations=[_rep], num_samples=2)),
+        (ddd, dict(rule=ddd.rules.xx)),
+        (trex, dict(num_randomizations=2)),
+    ],
+)
+def test_mitigated_executor(technique, kwargs, density, shots):
+    raw = shots if technique is trex else density
+    batched = Executor(raw).can_batch
+    original = raw.__annotations__.copy()
+    wrapped = technique.mitigate_executor(raw, observable=_z, **kwargs)
+
+    assert raw.__annotations__ == original
+    assert wrapped.__wrapped__ is raw
+    assert wrapped.__name__ == raw.__name__
+    assert wrapped.__doc__ == raw.__doc__
+    assert get_type_hints(wrapped)["return"] == (
+        list[float] if batched else float
+    )
+    runner = Executor(wrapped)
+    assert runner.can_batch == batched
+    assert runner.evaluate(_x * 5) == pytest.approx([-1.0])
+
+    if technique in (pec, ddd, trex):
+        full = technique.mitigate_executor(
+            raw, observable=_z, full_output=True, **kwargs
+        )
+        result = tuple[float, dict[str, Any]]
+        assert get_type_hints(full)["return"] == (
+            list[result] if batched else result
+        )
+        runner = Executor(full)
+        assert runner.can_batch == batched
+        value, metadata = runner.run([_x])[0]
+        assert value == pytest.approx(-1)
+        assert isinstance(metadata, dict)

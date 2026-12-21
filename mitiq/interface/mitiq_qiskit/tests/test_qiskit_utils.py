@@ -8,6 +8,8 @@
 import numpy as np
 import pytest
 from qiskit import QuantumCircuit
+from qiskit.circuit import Clbit
+from qiskit_aer import AerSimulator
 from qiskit_ibm_runtime.fake_provider import FakeLimaV2
 
 from mitiq import MeasurementResult, Observable, PauliString
@@ -189,6 +191,31 @@ def test_sample_bitstrings():
     )
     assert measurement_result.result == [[0], [0], [0], [0], [0]]
     assert measurement_result.qubit_indices == (0,)
+
+
+@pytest.mark.parametrize(
+    "clbits, labels, expected",
+    [([0, 1], None, "10"), ([1, 0], None, "10"), ([0, 1], (1, 0), "01")],
+)
+def test_sample_bitstrings_qubit_order(clbits, labels, expected):
+    circuit = QuantumCircuit(2, 2)
+    circuit.x(0)
+    circuit.measure([0, 1], clbits)
+
+    result = sample_bitstrings(
+        circuit, backend=AerSimulator(), shots=1, qubit_indices=labels
+    )
+    assert result == MeasurementResult([expected], qubit_indices=labels)
+
+
+def test_sample_bitstrings_with_unregistered_clbit():
+    circuit = QuantumCircuit(2, 1)
+    circuit.add_bits([Clbit()])
+    circuit.x(0)
+    circuit.measure([0, 1], [0, 1])
+
+    result = sample_bitstrings(circuit, backend=AerSimulator(), shots=1)
+    assert result == MeasurementResult(["10"])
 
 
 def test_sample_bitstrings_with_measure_all():

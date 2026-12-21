@@ -5,18 +5,23 @@
 
 """Unit tests for multivariate extrapolation inference functions."""
 
+import math
+from itertools import product
+
 import numpy as np
 import pytest
 from cirq import Circuit, LineQubit, ops
 
 from mitiq import SUPPORTED_PROGRAM_TYPES
 from mitiq.interface import convert_from_mitiq
+from mitiq.lre import execute_with_lre
 from mitiq.lre.inference.multivariate_richardson import (
     _full_monomial_basis_term_exponents,
     multivariate_richardson_coefficients,
     sample_matrix,
 )
 from mitiq.lre.multivariate_scaling.layerwise_folding import (
+    get_scale_factor_vectors,
     multivariate_layer_scaling,
 )
 
@@ -69,16 +74,44 @@ def test_basis_exp(test_num_layers, test_degree, expected):
 
 @pytest.mark.parametrize(
     "test_num_layers, test_degree",
-    [(1, 1), (2, 2), (3, 2), (10, 4)],
-    # TO DO: Note need to add (100, 2) here.
-    # This makes the unit test very slow.
+    [(1, 1), (2, 2), (3, 2), (10, 4), (32, 1), (100, 2)],
 )
 def test_basis_exp_len(test_num_layers, test_degree):
-    calc_dict = _full_monomial_basis_term_exponents(
+    calc_exps = _full_monomial_basis_term_exponents(
         test_num_layers, test_degree
     )
-    for i in calc_dict:
-        assert len(i) == test_num_layers
+    assert len(calc_exps) == math.comb(
+        test_num_layers + test_degree, test_degree
+    )
+    for term in calc_exps:
+        assert len(term) == test_num_layers
+        assert sum(term) <= test_degree
+
+
+@pytest.mark.parametrize(
+    "num_layers, degree",
+    [(0, 0), (1, 0), (1, 3), (4, 3), (5, 2), (6, 3)],
+)
+def test_basis_exp_matches_graded_lexicographic_order(num_layers, degree):
+    expected = sorted(
+        (
+            exps
+            for exps in product(range(degree + 1), repeat=num_layers)
+            if sum(exps) <= degree
+        ),
+        key=lambda term: (sum(term), term[::-1]),
+    )
+    assert _full_monomial_basis_term_exponents(num_layers, degree) == expected
+
+
+def test_execute_with_lre_many_layers_low_degree():
+    """Regression test for gh-3204: 32 layers with degree=1 has 33 terms."""
+    q = LineQubit(0)
+    circuit = Circuit([ops.X(q)] * 32)
+    result = execute_with_lre(
+        circuit, lambda _: 1.0, degree=1, fold_multiplier=2
+    )
+    assert np.isclose(result, 1.0)
 
 
 @pytest.mark.parametrize("circuit_type", SUPPORTED_PROGRAM_TYPES.keys())
@@ -204,6 +237,10 @@ def test_invalid_degree_fold_multiplier_sample_matrix(
     an error for an invalid value."""
     with pytest.raises(ValueError, match=error_msg):
         sample_matrix(test_input, test_degree, test_fold_multiplier)
+    with pytest.raises(ValueError, match=error_msg):
+        multivariate_richardson_coefficients(
+            test_input, test_degree, test_fold_multiplier
+        )
 
 
 def test_lre_inference_with_chunking():
@@ -236,3 +273,33 @@ def test_eval(num_chunks):
     )
     assert len(coeffs) == len(multiple_scaled_circuits)
     assert np.isclose(sum(coeffs), 1.0)
+
+
+def test_lre_coefficients_large_determinant() -> None:
+    # Four chunks at degree 5 and step 6 give |det| >= 6**504 (#2512).
+    circuit = Circuit([ops.X(qreg1[0])] * 7, ops.measure(qreg1[0]))
+    weights = multivariate_richardson_coefficients(circuit, 5, 3, 4)
+    assert len(weights) == 126
+    assert sum(weights) == pytest.approx(1.0)
+    scales = get_scale_factor_vectors(circuit, 5, 3, 4)
+    # A mixed fifth-degree monomial vanishes at zero noise.
+    moment = sum(
+        w * a**2 * b * c * d for w, (a, b, c, d) in zip(weights, scales)
+    )
+    assert moment == pytest.approx(0.0, abs=1e-9)
+
+
+def test_lre_coefficient_overflow() -> None:
+    with pytest.raises(OverflowError, match="LRE coefficient"):
+        multivariate_richardson_coefficients(Circuit(ops.X(qreg1[0])), 1050, 1)
+
+
+def test_lre_fixed_width_inputs() -> None:
+    circuit = Circuit(ops.X(qreg1[0]))
+    assert len(get_scale_factor_vectors(circuit, np.int8(127), 1)) == 128
+    fold = np.int64(2**62)
+    assert get_scale_factor_vectors(circuit, 1, fold)[1] == (2**63 + 1,)
+    assert multivariate_richardson_coefficients(circuit, 1, fold) == [
+        1.0,
+        -(2.0**-63),
+    ]

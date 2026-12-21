@@ -7,8 +7,10 @@
 :cite:`Russo_2024_LRE`.
 """
 
-import warnings
-from itertools import product
+from collections import Counter
+from fractions import Fraction
+from itertools import combinations_with_replacement
+from operator import index
 from typing import Any
 
 import numpy as np
@@ -17,6 +19,8 @@ from cirq import Circuit
 
 from mitiq.interface import accept_any_qprogram_as_input
 from mitiq.lre.multivariate_scaling.layerwise_folding import (
+    _folding_patterns,
+    _get_chunks,
     get_scale_factor_vectors,
 )
 
@@ -43,13 +47,27 @@ def _full_monomial_basis_term_exponents(
     exponents of x_1, x_2 as
     `[(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]`.
     """
-    exponents = {
-        exps
-        for exps in product(range(degree + 1), repeat=num_layers)
-        if sum(exps) <= degree
-    }
+    if degree < 0:
+        return []
+    if num_layers == 0:
+        return [()]
 
-    return sorted(exponents, key=lambda term: (sum(term), term[::-1]))
+    exponents: list[tuple[int, ...]] = []
+    # Enumerate layers in reverse, then reverse each degree block to
+    # preserve the original ordering by (sum(term), term[::-1]).
+    reversed_layers = range(num_layers - 1, -1, -1)
+    for total_degree in range(degree + 1):
+        degree_terms: list[tuple[int, ...]] = []
+        for indices in combinations_with_replacement(
+            reversed_layers, total_degree
+        ):
+            term = [0] * num_layers
+            for idx in indices:
+                term[idx] += 1
+            degree_terms.append(tuple(term))
+        exponents.extend(reversed(degree_terms))
+
+    return exponents
 
 
 @accept_any_qprogram_as_input
@@ -131,19 +149,15 @@ def multivariate_richardson_coefficients(
     num_chunks: int | None = None,
 ) -> list[float]:
     r"""
-    Defines the function to find the linear combination coefficients from the
-    sample matrix as required for multivariate extrapolation (defined in
-    :cite:`Russo_2024_LRE`).
+    Compute the LRE weights of :cite:`Russo_2024_LRE` on a simplex.
 
-    We use the sample matrix to find the constants of linear combination
-    $c = (c_1, c_2, …, c_M)$ associated with a known vector of noisy
-    expectation values :math:`z = (\langle O(λ_1)\rangle,
-    \langle O(λ_2)\rangle, ..., \langle O(λ_M)\rangle)^T`.
+    Evaluate each Lagrange basis polynomial at zero noise using the
+    folding pattern of its circuit. This avoids forming the sample
+    matrix and computing potentially large determinants. See the
+    :doc:`LRE theory guide </guide/lre-5-theory>` for the formula.
 
-    The coefficients are found through the ratio of the determinants of $M_i$
-    and the sample matrix. The new matrix $M_i$ is defined by replacing the ith
-    row of the sample matrix with $e_1 = (1, 0, 0,..., 0)$.
-
+    Each weight is computed as a rational number and rounded once to a
+    float. The final weighted sum can still suffer from cancellation.
 
     Args:
         input_circuit: Circuit to be scaled.
@@ -155,46 +169,43 @@ def multivariate_richardson_coefficients(
             layers (default, each layer is a separate chunk).
 
     Returns:
-        List of the evaluated monomial basis terms using the scale factor
-            vectors.
+        Weights in the same order as the scaled circuits.
+
+    Raises:
+        ValueError: If the degree or fold multiplier is less than one, or
+            the number of chunks is outside the supported range.
+        OverflowError: If a weight is too large for a float.
     """
-    input_sample_matrix = sample_matrix(
-        input_circuit, degree, fold_multiplier, num_chunks
-    )
-    num_layers = len(
-        get_scale_factor_vectors(
-            input_circuit, degree, fold_multiplier, num_chunks
+    if degree < 1:
+        raise ValueError(
+            "Multinomial degree must be greater than or equal to 1."
         )
-    )
-    try:
-        det = np.linalg.det(input_sample_matrix)
-    except RuntimeWarning:  # pragma: no cover
-        # taken from https://stackoverflow.com/a/19317237
-        warnings.warn(  # pragma: no cover
-            "To account for overflow error, required determinant of "
-            + "large sample matrix is calculated through "
-            + "`np.linalg.slogdet`."
-        )
-        sign, logdet = np.linalg.slogdet(
-            input_sample_matrix
-        )  # pragma: no cover
-        det = sign * np.exp(logdet)  # pragma: no cover
+    if fold_multiplier < 1:
+        raise ValueError("Fold multiplier must be greater than or equal to 1.")
 
-    if np.isinf(det):
-        raise ValueError(  # pragma: no cover
-            "Determinant of sample matrix cannot be calculated as "
-            + "the matrix is too large. Consider chunking your"
-            + " input circuit. "
-        )
-    assert det != 0.0
-    coeff_list = []
-    # replace a row of the sample matrix with [1, 0, 0, .., 0]
-    for i in range(num_layers):
-        sample_matrix_copy = input_sample_matrix.copy()
-        sample_matrix_copy[i] = np.array([[1] + [0] * (num_layers - 1)])
-        coeff_list.append(
-            np.linalg.det(sample_matrix_copy)
-            / np.linalg.det(input_sample_matrix)
-        )
+    num_layers = len(_get_chunks(input_circuit, num_chunks))
+    degree = index(degree)
+    if isinstance(fold_multiplier, np.generic):
+        fold_multiplier = fold_multiplier.item()
+    inverse_step = Fraction(1, 2) / Fraction(fold_multiplier)
 
-    return coeff_list
+    def binomials(x: Fraction) -> list[Fraction]:
+        values = [Fraction(1)]
+        for k in range(degree):
+            values.append(values[-1] * (x - k) / (k + 1))
+        return values
+
+    slack = binomials(degree + num_layers * inverse_step)
+    layer = binomials(-inverse_step)
+    coefficients: list[float] = []
+    for pattern in _folding_patterns(num_layers, degree):
+        weight = slack[degree - len(pattern)]
+        for count in Counter(pattern).values():
+            weight *= layer[count]
+        try:
+            coefficients.append(float(weight))
+        except OverflowError as exc:
+            raise OverflowError(
+                "LRE coefficient exceeds float range. Reduce the degree."
+            ) from exc
+    return coefficients

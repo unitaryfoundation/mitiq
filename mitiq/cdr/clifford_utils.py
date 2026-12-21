@@ -58,14 +58,18 @@ def random_clifford(
     )
 
 
-@np.vectorize
-def closest_clifford(angles: npt.NDArray[np.float64]) -> float:
+def _closest_clifford_scalar(
+    angles: float | npt.NDArray[np.float64],
+    random_state: np.random.RandomState | None = None,
+) -> float:
     """Returns the nearest Clifford angles to the input angles.
 
     Args:
-        non_Clifford_ops: Non-Clifford operations.
+        angles: Rotation angles to round to the nearest Clifford angles.
+        random_state: Random state for breaking ties when an angle is
+            equidistant between two Clifford angles.
     """
-    ang_scaled = angles / (np.pi / 2)
+    ang_scaled = float(angles) / (np.pi / 2)
     # if just one min value, return the corresponding nearest cliff.
     if (
         abs((ang_scaled / 0.5) - 1) > 10 ** (-6)
@@ -76,9 +80,15 @@ def closest_clifford(angles: npt.NDArray[np.float64]) -> float:
         return _CLIFFORD_ANGLES[index]
     # If equidistant between two Clifford angles, randomly choose one.
     else:
+        rng = np.random if random_state is None else random_state
         index_list = [ang_scaled - 0.5, ang_scaled + 0.5]
-        index = int(np.random.choice(index_list))
+        index = int(rng.choice(index_list))
         return _CLIFFORD_ANGLES[index]
+
+
+closest_clifford = np.vectorize(
+    _closest_clifford_scalar, excluded={1, "random_state"}
+)
 
 
 @np.vectorize

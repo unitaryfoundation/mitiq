@@ -23,9 +23,16 @@ def construct_circuits(
     with an entangled gate applied between them.
 
     Args:
-        circuit: The input circuit to copy.
+        circuit: The input circuit to copy. Its qubits are relabeled to
+            ``LineQubit(0), ..., LineQubit(N - 1)`` in sorted order.
     """
     NUM_COPIES = 2
+    # The diagonalizing gate assumes the qubits are LineQubit(0..N-1).
+    qubit_map: dict[cirq.Qid, cirq.Qid] = {
+        q: cirq.LineQubit(i)
+        for i, q in enumerate(sorted(circuit.all_qubits()))
+    }
+    circuit = circuit.transform_qubits(qubit_map)
     parallel_copied_circuit = _copy_circuit_parallel(circuit, NUM_COPIES)
     entangled_circuit = _apply_diagonalizing_gate(
         parallel_copied_circuit, NUM_COPIES
