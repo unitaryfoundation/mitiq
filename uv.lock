@@ -4124,11 +4124,11 @@ wheels = [
 
 [[package]]
 name = "types-tabulate"
-version = "0.10.0.20261206"
+version = "0.10.0.20261217"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/da/ad/665bc02200445f17fb0e7246db1e4ce41a1c6af09082982b8f83c6f20f77/types_tabulate-0.10.0.20261206.tar.gz", hash = "sha256:5dcd1ccf0726c91a9154bee10397a6cc1b2b1a17644009bd668231269a3ee6a1", size = 8734, upload-time = "2026-12-06T09:35:50.681Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/64/4c/33ab26433f1bc0f89b694615313db74244f94403c8f54715c4d2d8dce620/types_tabulate-0.10.0.20261217.tar.gz", hash = "sha256:696d6a5b059fb0a220358556847b7a460bfc70962652d78178f22e2cb751b30b", size = 8826, upload-time = "2026-12-17T07:52:48.098Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/32/323b6005b0723c462dc1fd38c7497b88020a9188c50dca1d29dba3bbeb14/types_tabulate-0.10.0.20261206-py3-none-any.whl", hash = "sha256:a33c1f5041e9389c68e5dc16a649690e51a2fd3c9c25b603951b29d552af66c6", size = 8283, upload-time = "2026-12-06T09:35:50.044Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/03/de5533123901f62a4aa68a93c07c205020d439682b7721086895fc12271b/types_tabulate-0.10.0.20261217-py3-none-any.whl", hash = "sha256:fe0b1b1b70758017ac7019fc68293142f8377c44a5ff271a68443dfde63a5c1e", size = 8299, upload-time = "2026-12-17T07:52:47.429Z" },
 ]
 
 [[package]]
