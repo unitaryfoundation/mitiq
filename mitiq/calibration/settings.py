@@ -274,7 +274,10 @@ class Strategy:
     def num_circuits_required(self) -> int | None:
         summary = self.to_dict()
         if self.technique is MitigationTechnique.ZNE:
-            return len(summary["scale_factors"])
+            num_to_average = int(
+                self.technique_params.get("num_to_average", 1)
+            )
+            return len(summary["scale_factors"]) * num_to_average
         elif self.technique is MitigationTechnique.PEC:
             return summary["num_samples"]
         elif self.technique is MitigationTechnique.RAW:
