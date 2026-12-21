@@ -14,12 +14,14 @@ from cirq import (
     DepolarizingChannel,
     H,
     I,
+    KrausChannel,
     LineQubit,
     ResetChannel,
     X,
     Y,
     Z,
     kraus,
+    phase_damp,
     reset,
 )
 from pytest import mark, raises
@@ -308,6 +310,36 @@ def test_find_optimal_representation_single_qubit_amp_damping(circ_type):
         )
         assert np.allclose(np.sort(rep.coeffs), np.sort(expected_rep.coeffs))
         assert rep == expected_rep
+
+
+@mark.parametrize("second", [X, AmplitudeDampingChannel(0.3)])
+def test_find_optimal_representation_single_qubit_order(second):
+    q = LineQubit(0)
+    first_op, second_op = (
+        NoisyOperation(Circuit(op), kraus_to_super(kraus(op)))
+        for op in (H(q), second(q))
+    )
+    basis = [first_op + second_op, second_op + first_op]
+
+    rep = find_optimal_representation(Circuit(H(q), second(q)), basis)
+
+    assert np.allclose(rep.coeffs, [1.0, 0.0], atol=1e-6)
+
+
+def test_find_optimal_representation_mixed_precision() -> None:
+    q = LineQubit(0)
+    damping = KrausChannel(
+        [k.astype(np.complex64) for k in kraus(phase_damp(0.11))],
+        validate=True,
+    )
+    z = NoisyOperation(Circuit(Z(q)), kraus_to_super(kraus(Z)))
+    d = NoisyOperation(Circuit(damping(q)), kraus_to_super(kraus(damping)))
+    # Composing the two single-precision channels first loses precision.
+    basis = z + d + d
+
+    rep = find_optimal_representation(basis.circuit, [basis])
+
+    assert np.allclose(rep.coeffs, [1.0])
 
 
 def test_find_optimal_representation_no_superoperator_error():

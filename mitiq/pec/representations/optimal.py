@@ -129,8 +129,12 @@ def find_optimal_representation(
         for op in ops
     ]
 
-    # Compute super operator of the full ideal_circuit
-    ideal_matrix = functools.reduce(lambda a, b: a @ b, super_ops)
+    # Later channels act from the left. Only single-qubit circuits have
+    # unambiguous axes for both the gate and the supplied channel matrices.
+    if len(ideal_cirq_circuit.all_qubits()) == 1:
+        ideal_matrix = functools.reduce(lambda a, b: b @ a, super_ops)
+    else:
+        ideal_matrix = functools.reduce(lambda a, b: a @ b, super_ops)
 
     try:
         basis_matrices = [
