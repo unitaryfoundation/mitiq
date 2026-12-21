@@ -18,7 +18,7 @@ import numpy.typing as npt
 from cirq import FrozenCircuit
 
 from mitiq import QPROGRAM, MeasurementResult, QuantumResult
-from mitiq.interface import convert_from_mitiq, convert_to_mitiq
+from mitiq.interface import convert_to_mitiq
 from mitiq.observable.observable import Observable
 from mitiq.observable.pauli import PauliString
 
@@ -293,22 +293,21 @@ class Executor:
         if force_run_all:
             to_run = circuits
         else:
-            # Note: Assumes all circuits are the same type.
-            _, conversion_type = convert_to_mitiq(circuits[0])
+            # Use Cirq only for deduplication. A round trip can lose data
+            # such as wire labels, so execute the first original circuit.
             unique: dict[_CircuitKey, int] = {}
             indices = []
+            to_run = []
             for circuit in circuits:
+                converted, frontend = convert_to_mitiq(circuit)
                 key = _CircuitKey(
-                    convert_to_mitiq(circuit)[0].freeze(),
-                    circuit if conversion_type == "qiskit" else None,
+                    converted.freeze(),
+                    circuit if frontend == "qiskit" else None,
                 )
-                indices.append(unique.setdefault(key, len(unique)))
-            to_run = [
-                key.original
-                if key.original is not None
-                else convert_from_mitiq(key.frozen.unfreeze(), conversion_type)
-                for key in unique
-            ]
+                index = unique.setdefault(key, len(to_run))
+                if index == len(to_run):
+                    to_run.append(circuit)
+                indices.append(index)
 
         if not self.can_batch:
             for circuit in to_run:
