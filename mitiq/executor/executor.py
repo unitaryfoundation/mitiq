@@ -9,15 +9,16 @@ by error mitigation techniques to compute expectation values."""
 import inspect
 import typing
 import warnings
-from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast, get_args, get_origin
 
 import numpy as np
 import numpy.typing as npt
+from cirq import FrozenCircuit
 
 from mitiq import QPROGRAM, MeasurementResult, QuantumResult
-from mitiq.interface import convert_from_mitiq, convert_to_mitiq
+from mitiq.interface import convert_to_mitiq
 from mitiq.observable.observable import Observable
 from mitiq.observable.pauli import PauliString
 
@@ -39,6 +40,16 @@ def _set_mitigated_return_type(
     else:
         annotations["return"] = list[float] if can_batch else float
     wrapper.__annotations__ = annotations
+
+
+@dataclass(frozen=True)
+class _CircuitKey:
+    """Hash by the Cirq conversion, but also compare Qiskit circuits
+    directly because conversion can lose classical register structure.
+    """
+
+    frozen: FrozenCircuit
+    original: QPROGRAM | None = field(hash=False)
 
 
 def _classify_return_type(
@@ -304,24 +315,21 @@ class Executor:
         if force_run_all:
             to_run = circuits
         else:
-            # Make circuits hashable.
-            # Note: Assumes all circuits are the same type.
-            # TODO: Bug! These conversions to/from Mitiq are not safe in that,
-            #  e.g., they do not preserve classical register structure in
-            #  Qiskit circuits, potentially causing executed results to be
-            #  incorrect. Safe conversions should follow the logic in
-            #  mitiq.interface.noise_scaling_converter.
-            _, conversion_type = convert_to_mitiq(circuits[0])
-            hashable_circuits = [
-                convert_to_mitiq(circ)[0].freeze() for circ in circuits
-            ]
-
-            # Get the unique circuits and counts
-            collection = Counter(hashable_circuits)
-            to_run = [
-                convert_from_mitiq(circ.unfreeze(), conversion_type)
-                for circ in collection.keys()
-            ]
+            # Use Cirq only for deduplication. A round trip can lose data
+            # such as wire labels, so execute the first original circuit.
+            unique: dict[_CircuitKey, int] = {}
+            indices = []
+            to_run = []
+            for circuit in circuits:
+                converted, frontend = convert_to_mitiq(circuit)
+                key = _CircuitKey(
+                    converted.freeze(),
+                    circuit if frontend == "qiskit" else None,
+                )
+                index = unique.setdefault(key, len(to_run))
+                if index == len(to_run):
+                    to_run.append(circuit)
+                indices.append(index)
 
         if not self.can_batch:
             for circuit in to_run:
@@ -337,9 +345,7 @@ class Executor:
         results = self._quantum_results[start_result_index:]
 
         if not force_run_all:
-            # Expand computed results to all results using counts.
-            results_dict = dict(zip(collection.keys(), results))
-            results = [results_dict[key] for key in hashable_circuits]
+            results = [results[i] for i in indices]
 
         return self._post_run(results)
 

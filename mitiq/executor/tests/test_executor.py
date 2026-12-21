@@ -10,9 +10,10 @@ from typing import Any, get_type_hints
 
 import cirq
 import numpy as np
+import pennylane as qml
 import pyquil
 import pytest
-from qiskit import QuantumCircuit
+from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
 
 from mitiq import MeasurementResult, cdr, ddd, lre, pec, qse, zne
 from mitiq.executor.executor import Executor
@@ -153,6 +154,39 @@ def test_run_executor_identical_circuits_batched(ncircuits, executor):
 
     assert np.allclose(results, np.zeros(ncircuits))
     assert collector.calls_to_executor == 1
+
+
+def test_deduplication_preserves_pennylane_wires():
+    # Cirq drops the barrier, so converting back would move X to wire 0.
+    tape = qml.tape.QuantumTape([qml.X(1), qml.Barrier(wires=[0, 1])])
+
+    def active_wire(tapes) -> list[float]:
+        return [float(t.operations[0].wires[0]) for t in tapes]
+
+    executor = Executor(active_wire)
+    assert executor.run([tape, tape.copy()], force_run_all=False) == [1, 1]
+    assert len(executor.executed_circuits) == 1
+    assert executor.executed_circuits[0] is tape
+
+
+def test_run_executor_preserves_qiskit_register_order():
+    # Both circuits convert to the same Cirq measurement key, "a_0".
+    q = QuantumRegister(1, "q")
+    a, b = ClassicalRegister(1, "a"), ClassicalRegister(1, "b")
+    first = QuantumCircuit(q, a, b)
+    second = QuantumCircuit(q, b, a)
+    for circuit in (first, second):
+        circuit.measure(q, a)
+
+    def measured_bit(circuit) -> float:
+        return float(circuit.find_bit(circuit.data[-1].clbits[0]).index)
+
+    executor = Executor(measured_bit)
+    results = executor.run([first, second, first.copy()], force_run_all=False)
+    assert results == [0, 1, 0]
+    assert executor.calls_to_executor == 2
+    assert executor.executed_circuits[0] is first
+    assert executor.executed_circuits[1] is second
 
 
 @pytest.mark.parametrize("batch_size", (1, 2, 10))
