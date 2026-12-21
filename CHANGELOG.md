@@ -1,5 +1,137 @@
 # Changelog
 
+## Version 1.2.0 (December 23, 2026)
+
+([Full Changelog](https://github.com/unitaryfoundation/mitiq/compare/v1.1.0...v1.2.0))
+
+### Summary
+
+With 90 merged PRs, this is one of our largest releases ever!
+Thanks to the many (human) contributors and (machine) helpers who made it possible.
+
+This release focuses on correctness, reliability, and performance.
+
+Mitiq now keeps measurement results aligned with the qubits you measured across Qiskit sampling, post-selection, and calibration.
+When each classical bit measures a distinct qubit exactly once, Mitiq’s Qiskit `sample_bitstrings` helper now returns columns in increasing qubit order by default.
+**If you previously reversed Qiskit samples by hand, check your code before upgrading.**
+
+We have a new [guide to combining techniques](https://mitiq.readthedocs.io/en/stable/guide/composing-techniques.html) that explains how to build a mitigation pipeline.
+This is a resource that we (and many users) have been wanting for a long time, so please do provide any feedback here.
+
+Mitiq now computes layerwise Richardson extrapolation (LRE) coefficients faster and avoids determinant overflow.
+These improvements make LRE more practical for circuits with more layers and for higher extrapolation degrees.
+
+Aside from these, you will find many smaller bug fixes and documentation improvements across the project.
+
+Happy holidays and happy new year!
+See you in 2027.
+
+### ✨ Enhancements
+
+- Log how many idle windows span at least two moments and how many digital dynamical decoupling sequences were inserted (#3160) [@Riiocodee]
+- Support Qiskit circuits and Mitiq-generated OpenQASM 2.0 strings for amplitude-damping representations in probabilistic error cancellation (PEC) (#3103) [@TheMickeyDodger]
+- Convert Cirq circuits with qubits other than `LineQubit` to Braket (#3112) [@tzh476]
+- Preserve Braket verbatim boxes during conversion and treat each box as a unit when folding (#3242) [@natestemen]
+- Include `py.typed` so downstream type checkers can use Mitiq’s annotations (#3127) [@natestemen]
+- Correct return types for mitigation wrappers, including batched execution and full output (#3223) [@ChengChi0415]
+
+### ⚡ Performance
+
+- Generate only the monomials needed for the LRE basis (#3214) [@khoap1220-hue]
+- Compute LRE coefficients directly on the simplex to avoid determinant overflow (#3229) [@Udonburo]
+- Skip invalid masks when generating local classical shadow bitstrings (#3228) [@Udonburo]
+
+### 🐛 Bug Fixes
+
+#### Measurements and execution
+
+- Align Qiskit sample columns with measured qubits by default (#3236) [@ChengChi0415]
+- Retain qubit indices when post-selecting measurement results (#3129) [@alyabouzaid]
+- Match calibration bitstrings by qubit index (#3244) [@ChengChi0415]
+- Use the requested rotation angle and ideal distribution in randomized benchmarking calibration (#3245) [@ChengChi0415]
+- Restore executor behavior after a one-shot REM call (#3224) [@ChengChi0415]
+- Preserve the original Qiskit circuits when deduplicating executor inputs (#3239) [@ChengChi0415]
+- Slice batched results correctly for observables with multiple measurement groups (#3131) [@alyabouzaid]
+- Handle empty observables in the executor and update the NumPy reshape call (#3180) [@davrens101]
+- Use the correct qubit indices in TREX when an observable acts on a subset of qubits (#3059) [@ayush268]
+- Correct the fidelity calculation for two density matrices (#3111) [@tzh476]
+
+#### Noise scaling and mitigation
+
+- Preserve measurement order for repeated keys during noise scaling (#3238) [@natestemen]
+- Leave the input circuit unchanged in `insert_id_layers` (#3210) [@ShiveshDragon]
+- Keep identity gates in `scale_parameters` (#3211) [@VanshajPoonia]
+- Honor the `rx`, `ry`, and `rz` gate keys when folding (#3120) [@alyabouzaid]
+- Correct the `PolyExpFactory` extrapolation curve with `avoid_log=True` (#3108) [@tzh476]
+- Correct channel composition order for single-qubit PEC decompositions (#3246) [@ChengChi0415]
+- Preserve qubit independence in single-qubit PEC representations (#3234) [@ChengChi0415]
+- Handle optional observables in calibrated PEC execution (#3206) [@chizhang24]
+- Pass Gaussian widths through `execute_with_cdr` (#3165) [@vera-rubin]
+- Respect `random_state` when breaking ties in `closest_clifford` (#3212) [@madcpf]
+- Relabel qubits consecutively from zero in virtual distillation (#3213) [@VanshajPoonia]
+- Correct the type annotation, reference link, and error message in `pauli_twirling_calibrate` (#3150) [@Anshu666666]
+
+#### Circuit conversions
+
+- Preserve native IonQ ZZ gates when exporting to Braket (#3241) [@natestemen]
+- Preserve non-default Mølmer–Sørensen gate angles in Braket export (#3235) [@ChengChi0415]
+- Keep SWAP gates in the Qiskit transpilation fallback (#3209) [@haru-2769]
+- Restore PennyLane 0.44.1 circuit conversion (#3220) [@ChengChi0415]
+- Install `ply` with the PennyLane extra (#3221) [@ChengChi0415]
+- Preserve quantum register layouts in OpenQASM round trips (#3184) [@natestemen]
+- Leave the input circuit unchanged during QASM export (#3222) [@ChengChi0415]
+- Handle raw OpenQASM strings passed to mitigation techniques (#3122) [@v4xsh]
+- Preserve conversion errors for amplitude-damping resets (#3185) [@natestemen]
+
+### 📓 Documentation
+
+- Explain how to combine error mitigation techniques (#2970) [@Rachel-Eva]
+- Add a user guide to classical shadows (#2963) [@natestemen]
+- Update the 2022 SQMS/GGI summer school link (#3187) [@natestemen]
+- Correct typos in the README and contribution guide (#3153) [@prarthana-ma]
+
+### 🛠 Maintenance and tests
+
+- Test single-qubit shot execution under depolarizing noise without relying on a noisy estimate (#3231) [@batman-o-o]
+- Expand coverage of calibration, Clifford training, executor, conversion, and noise scaling code (#3161) [@Riiocodee]
+- Test multi-qubit gate arity across frontends (#3110) [@tzh476]
+- Cover additional Cirq-to-Braket conversions (#3109) [@tzh476]
+- Correct tuple annotations (#3166) [@jaayvaardhaan]
+- Fix spacing in error messages (#3167) [@jaayvaardhaan]
+- Upgrade mypy to version 2 and refine executor return types (#3007) [@dependabot[bot] + @natestemen]
+- Correct the test filter for experimental warnings (#3128) [@natestemen]
+- Exclude HTTPS links to dx.doi.org from link checks (#3217) [@VanshajPoonia]
+- Limit Dependabot updates to direct dependencies (#3143) [@natestemen]
+- Add repository instructions for coding agents (#3126) [@natestemen]
+
+### 📦 Dependency updates
+
+- Bump amazon-braket-sdk from 1.124.0 to 1.128.2 (#3107, #3145, #3188) [@dependabot[bot]]
+- Bump anyio from 4.12.1 to 4.14.2 (#3148) [@dependabot[bot]]
+- Bump certifi from 2026.2.25 to 2026.10.18 (#3175) [@dependabot[bot]]
+- Bump cryptography from 48.0.1 to 50.0.1 (#3119) [@dependabot[bot]]
+- Bump ibm-cloud-sdk-core from 3.24.4 to 3.26.0 (#3116) [@dependabot[bot]]
+- Bump mako from 1.3.12 to 1.4.2 (#3174) [@dependabot[bot]]
+- Bump markdown-it-py from 4.0.0 to 4.2.0 (#3114) [@dependabot[bot]]
+- Bump matplotlib-inline from 0.2.1 to 0.2.2 (#3117) [@dependabot[bot]]
+- Bump mistune from 3.3.0 to 3.3.4 (#3124, #3237) [@dependabot[bot]]
+- Bump msgpack from 1.2.1 to 1.2.3 (#3177) [@dependabot[bot]]
+- Bump nbconvert from 7.17.1 to 7.17.2 (#3171) [@dependabot[bot]]
+- Bump pillow from 12.3.0 to 13.0.0 (#3170) [@dependabot[bot]]
+- Bump pyasn1 from 0.6.4 to 0.6.5 (#3178) [@dependabot[bot]]
+- Bump pybtex from 0.25.1 to 0.26.1 (#3113) [@dependabot[bot]]
+- Bump pyjwt from 2.13.0 to 2.15.0 (#3156) [@dependabot[bot]]
+- Bump pyquil from 4.17.0 to 4.23.0 (#3106, #3162, #3179) [@dependabot[bot]]
+- Bump qbraid from 0.12.0 to 0.13.0 (#3159) [@dependabot[bot]]
+- Bump qibo from 0.3.3 to 0.3.6 (#3146, #3168) [@dependabot[bot]]
+- Bump s3transfer from 0.16.0 to 0.16.1 (#3115) [@dependabot[bot]]
+- Bump soupsieve from 2.8.4 to 4.0 (#3147, #3182) [@dependabot[bot]]
+- Bump sspilib from 0.5.0 to 0.6.0 (#3118) [@dependabot[bot]]
+- Bump tabulate from 0.9.0 to 0.10.0 (#3146) [@dependabot[bot]]
+- Bump tornado from 6.5.7 to 6.6.1 (#3123, #3176, #3183) [@dependabot[bot]]
+- Bump types-tabulate from 0.10.0.20260508 to 0.10.0.20261217 (#3163, #3218, #3243) [@dependabot[bot]]
+- Bump urllib3 from 2.7.0 to 2.8.0 (#3157) [@dependabot[bot]]
+
 ## Version 1.1.0 (August 3, 2026)
 
 ([Full Changelog](https://github.com/unitaryfoundation/mitiq/compare/v1.0.0...v1.1.0))
