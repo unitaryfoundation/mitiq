@@ -679,3 +679,43 @@ def test_calibrator_custom_ideal_distribution():
     problem = cal.problems[0]
     assert problem.ideal_distribution == {"1": 1.0}
     assert cal.get_cost() == {"noisy_executions": 3, "ideal_executions": 1}
+
+
+@pytest.mark.parametrize("provide_ideal", [False, True])
+def test_calibrator_aligns_bitstrings_by_qubit_index(
+    provide_ideal: bool,
+) -> None:
+    q0, q1 = cirq.LineQubit(2), cirq.LineQubit(5)
+    benchmark = {
+        "circuit_type": "custom",
+        "circuit": cirq.Circuit(cirq.X(q0), cirq.I(q1)),
+    }
+    if provide_ideal:
+        benchmark["ideal_distribution"] = {"10": 1.0}
+
+    def execute(circuit: cirq.Circuit) -> MeasurementResult:
+        result = cirq.Simulator().run(circuit, repetitions=1)
+        bits = next(iter(result.measurements.values()))
+        return MeasurementResult(bits[:, ::-1], qubit_indices=(5, 2))
+
+    settings = Settings(
+        benchmarks=[benchmark],
+        strategies=[
+            {
+                "technique": "zne",
+                "scale_noise": fold_global,
+                "factory": LinearFactory([1.0, 3.0]),
+            }
+        ],
+    )
+    cal = Calibrator(
+        execute,
+        frontend="cirq",
+        settings=settings,
+        ideal_executor=None if provide_ideal else execute,
+    )
+    cal.run()
+
+    assert cal.problems[0].ideal_distribution == {"10": 1.0}
+    assert cal.results.noisy[0, 0] == 1.0
+    assert cal.results.mitigated[0, 0] == pytest.approx(1.0)
