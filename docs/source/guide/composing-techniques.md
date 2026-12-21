@@ -1,147 +1,106 @@
-# Composing Techniques
+# Composing techniques
 
-Real quantum hardware suffers from multiple, simultaneous sources of noise — gate errors, readout
-errors, time-correlated noise, coherent over-rotations, and more. No single error mitigation
-technique addresses all of these at once. Mitiq makes it straightforward to **compose** (stack)
-multiple techniques so each one targets the noise it handles best.
+To combine two techniques, check **what the first wrapper returns**.
+For example, readout error mitigation (REM) returns corrected bitstrings.
+You can pass those to digital dynamical decoupling (DDD) with an observable.
+In the reverse order, DDD has already reduced the bitstrings to an
+expectation value, so REM no longer has the counts it needs.
 
-This page explains:
+## Which techniques can you combine?
 
-- which techniques can be composed and how their interfaces interact,
-- when composing can backfire,
-- a noise × technique compatibility reference.
+Start with the return type of your {doc}`executor <executors>`. Choose a
+row with a ✅ in that column. For the next technique, use the return type
+in the last column of the row you chose.
 
-For worked examples of specific combinations, see the tutorials linked throughout this page and
-in the {doc}`../examples/examples` page.
+Annotate your executor's return type so Mitiq can identify the result.
+Use `MeasurementResult` for bitstrings, `numpy.ndarray` for a density
+matrix, or `float` for an expectation value. Without an annotation,
+Mitiq assumes a single expectation value.
 
----
+The table shows the default return annotations for `mitigate_executor`
+with a callable executor. You still need the technique's other inputs,
+such as a rule or a noise representation.
 
-## Technique interfaces
+| Technique | Bitstrings | Density matrix | Expectation value | Output per circuit |
+|---|:---:|:---:|:---:|---|
+| {doc}`Readout error mitigation (REM) <rem>` | ✅ | ❌ | ❌ | `MeasurementResult` |
+| {doc}`Digital dynamical decoupling (DDD) <ddd>` | ✅ | ✅ | ✅ | `float` |
+| {doc}`Zero-noise extrapolation (ZNE) <zne>` | ✅ | ✅ | ✅ | `float` |
+| {doc}`Layerwise Richardson extrapolation (LRE) <lre>` | ✅ | ✅ | ✅ | `float` |
+| {doc}`Probabilistic error cancellation (PEC) <pec>` | ✅ | ✅ | ✅ | `float` |
+| {doc}`Clifford data regression (CDR) <cdr>` | ✅ | ✅ | ✅ | `float` |
+| {doc}`Quantum subspace expansion (QSE) <qse>` | ❌ | ✅ | ❌ | `float` |
+| Twirled readout error extinction (TREX, experimental) | ✅ | ❌ | ❌ | `float` |
 
-Most Mitiq techniques expose a `mitigate_executor` helper. It accepts a raw executor (a callable
-`circuit → QuantumResult`) and returns a new executor that applies that technique automatically.
-Because the output is itself an executor, it can be passed into another technique's
-`mitigate_executor`, creating a chain.
+**Where does the observable go?** Pass an {doc}`observable <observables>`
+to the wrapper that converts a `MeasurementResult` or a density matrix
+(`numpy.ndarray`) into an expectation value. Omit `observable` from any
+wrapper that receives a `float`. For CDR, the training simulator must also
+work with the same choice of `observable`.
 
-The key question when composing is: **what does each technique's executor need as input, and
-what does it return?**
+For example, if DDD returns a `float`, you can wrap it with ZNE and omit
+`observable`. You cannot wrap that same DDD executor with REM.
 
-| Technique | `mitigate_executor`? | Executor input | Returns |
-|-----------|:--------------------:|----------------|---------|
-| ZNE, LRE, DDD, PEC, CDR, QSE | yes | `Circuit` | `float` |
-| REM | yes | `Circuit` | `MeasurementResult` (bitstrings) |
-| PT | no | `Circuit` | `float` (after manual `np.mean`) |
-| VD | no | Multi-copy `Circuit` | `list[float]` |
-| PEA | no | `Circuit` + noise model | `float` |
-| Shadows | no | `Circuit` | `float` (via classical post-processing) |
+QSE evaluates several Pauli operators, so a single expectation value
+cannot supply all its inputs. Use a density matrix executor. The current
+bitstring path can fail when the overlap calculation tries to measure an
+identity term with no qubits.
 
-Most techniques treat the quantum computer as a black box that returns a single expectation
-value — a `float`. They operate at that level, running the circuit one or more times and
-producing a mitigated number.
+## In what order do the wrappers run?
 
-**REM** is the exception. Rather than working on expectation values, REM operates on the full
-probability distribution. The data flow when REM is composed with another technique looks like
-this:
+Suppose `sample` returns a `MeasurementResult` and you have calibrated an
+inverse confusion matrix for the qubits you measure. Wrap `sample` with
+REM, then pass that wrapper to DDD.
 
-1. **Backend** executes the circuit and returns a `MeasurementResult` (raw bitstrings / counts)
-2. **REM** (innermost) converts counts → probability vector → applies inverse confusion matrix → returns corrected `MeasurementResult`
-3. **Observable** converts corrected counts → `float` expectation value
-4. **Outer technique** (e.g. any `mitigate_executor`-based technique) takes that `float` → returns mitigated `float`
+```{code-block} python
+from mitiq import Observable, PauliString, ddd, rem
 
-This is why REM must always be the innermost technique when combined with others — it needs
-to run before any expectation value is computed. See {doc}`rem-5-theory` for the full details.
-
-**PT** has no `mitigate_executor` for composability reasons. PT is designed to be used as a
-circuit modifier inside another technique's loop — twirling each noise-scaled circuit
-individually before execution. Wrapping it in its own executor would make that nesting
-impossible. See {doc}`../examples/pt_zne` for how the manual loop works in practice.
-
-**VD, PEA, and Shadows** have no `mitigate_executor` because their execution patterns don't
-fit the simple `executor → executor` wrapper model. VD requires a specially constructed
-multi-copy circuit; PEA requires an explicit noise model and probabilistic sampling across
-scale factors; Shadows uses a two-step classical post-processing API. Each is accessed via
-its own `execute_with_*` or dedicated functions.
-
----
-
-## Composing two techniques
-
-When chaining two techniques via `mitigate_executor`, the inner technique wraps the raw
-executor and the outer technique wraps the result:
-
-```python
-inner_executor = technique_A.mitigate_executor(raw_executor, ...)
-outer_executor = technique_B.mitigate_executor(inner_executor, ...)
-result = outer_executor(circuit)
+corrected = rem.mitigate_executor(
+    sample, inverse_confusion_matrix=inverse_confusion_matrix
+)
+estimate = ddd.mitigate_executor(
+    corrected, observable=Observable(PauliString("Z")), rule=ddd.rules.xx
+)
+value = estimate(circuit)
 ```
 
-The output type of the inner technique must be compatible with what the outer technique expects.
-Since REM returns `MeasurementResult` and all other techniques return `float`, REM must always
-be inner. Every other combination of techniques that both use `mitigate_executor` is
-straightforward to chain.
+The **outer** wrapper, DDD, acts on the circuit first. It inserts decoupling
+sequences and requests measurements for the observable. The **inner**
+wrapper, REM, corrects the samples before DDD computes the expectation
+value. With decorators, put `@ddd.ddd_decorator(...)` above
+`@rem.rem_decorator(...)` so Python applies REM to `sample` first.
 
----
+For a batched executor, annotate the return type with the result for the
+whole batch, such as `list[MeasurementResult]`. In this example, pass a
+list of circuits to `estimate` and expect a list of values in the same
+order. Leave `full_output=False` on inner wrappers that offer it.
+With `full_output=True`, the next wrapper receives a pair containing a
+value and metadata where it expects a number.
 
-## When composing can backfire
+## When should you construct circuits yourself?
 
-Stacking techniques is not always better. More techniques means more circuit executions, deeper
-circuits, and more opportunities for things to interact badly.
+Use the circuit-level functions when you need to control where a
+transformation happens. For example, to apply Pauli twirling (PT) at each
+ZNE scale factor, generate the scaled circuits with `zne.construct_circuits`.
+Call `pt.generate_pauli_twirl_variants` on each one, average the expectation
+values **within each scale factor**, then pass the scale factors, averages, and
+extrapolation method to `zne.combine_results`. See
+{doc}`../examples/pt_zne` for a worked example.
 
-**Applying ZNE or LRE to coherent noise without PT first.** ZNE and LRE work by amplifying
-noise and extrapolating back to zero — an assumption that only holds for incoherent, Markovian
-noise that scales predictably. For coherent noise, gate folding amplifies errors unfavourably
-and results can be worse than doing nothing. The {doc}`../examples/pt_zne` tutorial documents
-this directly. Applying PT first converts coherent noise to stochastic noise, making
-extrapolation reliable.
+## How much work does a combination add?
 
-**DDD applied to Markovian noise.** DDD is designed for time-correlated, non-Markovian noise.
-For purely Markovian noise, the {doc}`ddd-5-theory` page notes it can make the channel more
-symmetric but cannot decouple the system from the environment. Additionally, gate-level DDD is
-an approximation of the ideal pulse-level technique — some backends reschedule gates internally
-in ways that undermine the sequences. As the theory page states, for some sequences the final
-error can actually increase.
+An outer wrapper can invoke the inner technique many times. For example,
+three ZNE scale factors and ten PT variants per scale factor give 30
+circuits before accounting for measurement groups. Batching can reduce
+the number of submissions, but each circuit still needs shots.
 
-**PT with too few twirled variants.** PT works by averaging over many random circuit variants
-to cancel coherent noise. With too few variants, the averaging is incomplete. In edge cases,
-PT can transform the noise into a fully depolarizing channel, which means a total loss of
-quantum information.
+Compare the combination with each technique alone at the same total shot
+budget. Check whether the improvement justifies the extra work and how
+much the estimate varies across runs. See {doc}`resource-requirements` for
+ways to estimate the cost.
 
-**Execution overhead.** Every technique adds circuit executions. ZNE needs circuits at multiple
-noise scale factors. PT needs many twirled variants. DDD runs multiple trials. On a real device
-with a limited shot budget, stacking too many techniques can hurt statistics more than the
-mitigation helps. See {doc}`resource-requirements` for how to measure overhead. The advanced
-pipeline tutorial notes this directly: the full pipeline does not always perform best.
+## Worked examples
 
-**ZNE error amplification.** Any statistical uncertainty in intermediate results propagates to
-the ZNE extrapolation step and can be amplified. If earlier techniques introduce bias or
-variance, ZNE extrapolates over that too.
-
-The short version: composing works best when your device has clearly distinct noise sources
-that map to different techniques. If you are not sure what noise dominates, start with one
-technique, characterize the improvement, and add a second only if there is a clear remaining
-gap.
-
----
-
-## Technique × noise model compatibility
-
-The table below shows which techniques address which noise types. **✅** means the technique
-directly addresses that noise type, **partial** means it has an indirect or limited benefit,
-and **❌** means it is not designed for it.
-
-| Noise type | ZNE | LRE | REM | DDD | PT | PEC | CDR | QSE | VD | PEA | Shadows |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| Incoherent gate noise (depolarizing, amplitude damping) | ✅ | ✅ | ❌ | partial | partial | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Coherent gate noise (over-rotations) | partial | partial | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | partial | ✅ | partial |
-| Time-correlated (non-Markovian) noise | partial | partial | ❌ | ✅ | partial | ❌ | ❌ | ❌ | ❌ | partial | ❌ |
-| Readout / measurement errors | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Crosstalk (idle-qubit errors) | ❌ | ❌ | ❌ | ✅ | partial | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-
-Use this table to identify complementary techniques — ones that each address a different column.
-Stacking techniques that target the same noise type adds overhead without meaningful benefit.
-
-For worked examples of specific combinations, see:
-- {doc}`../examples/combine_rem_zne` — REM + ZNE
-- {doc}`../examples/combine_ddd_zne` — DDD + ZNE
-- {doc}`../examples/pt_zne` — PT + ZNE
-- {doc}`../examples/advanced_error_mitigation_pipeline` — PT + DDD + REM + ZNE
+- {doc}`../examples/combine_rem_zne`
+- {doc}`../examples/combine_ddd_zne`
+- {doc}`../examples/advanced_error_mitigation_pipeline`
