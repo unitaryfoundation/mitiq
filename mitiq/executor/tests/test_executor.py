@@ -440,8 +440,9 @@ def test_executor_unknown_type():
     with pytest.raises(
         ValueError,
         match="Could not parse executed results",
-    ):
+    ) as error:
         executor.evaluate(circuit, obs)
+    assert "full_output" not in str(error.value)
     assert executor.calls_to_executor == 0
 
 
@@ -525,9 +526,10 @@ def test_evaluate_rejects_full_output_before_running(batched):
         "Could not parse executed results from executor with type "
         f"{list[result] if batched else result}."
     )
-    with pytest.raises(ValueError, match=re.escape(message)):
+    with pytest.raises(ValueError, match=re.escape(message)) as error:
         runner.evaluate(_x)
     assert executed == []
+    assert "full_output=False" in str(error.value)
 
     value, metadata = runner.run([_x])[0]
     assert value == pytest.approx(1.0)

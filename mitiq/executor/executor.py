@@ -220,10 +220,16 @@ class Executor:
 
         # Reject unsupported result types before running any circuits.
         if self._result_category is None:
-            raise ValueError(
+            message = (
                 f"Could not parse executed results from executor with type "
                 f"{self._executor_return_type}."
             )
+            if self._executor_return_type in (_FullOutput, list[_FullOutput]):
+                message += (
+                    " Use ``Executor.run`` to get the values with their "
+                    "metadata, or set ``full_output=False``."
+                )
+            raise ValueError(message)
 
         # Check executor and observable compatibility.
         if self._result_category == "float" and observable is not None:
