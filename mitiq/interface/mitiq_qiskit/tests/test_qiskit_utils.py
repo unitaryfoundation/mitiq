@@ -10,6 +10,7 @@ import pytest
 from qiskit import QuantumCircuit
 from qiskit.circuit import Clbit
 from qiskit_aer import AerSimulator
+from qiskit_aer.noise import NoiseModel, pauli_error
 from qiskit_ibm_runtime.fake_provider import FakeLimaV2
 
 from mitiq import MeasurementResult, Observable, PauliString
@@ -107,50 +108,23 @@ def test_execute_with_depolarizing_noise_two_qubit():
     assert expectation_value < noiseless_exp_value
 
 
-def test_execute_with_shots_and_depolarizing_noise_single_qubit():
-    """Tests the noisy sampling executor across increasing levels
-    of single qubit gate noise.
-    """
+@pytest.mark.parametrize("gate, error", [("z", "X"), ("cx", "XX")])
+def test_execute_with_shots_applies_gate_noise(gate, error):
+    """A certain bit flip on every qubit maps all zeros to all ones."""
+    n = len(error)
+    circuit = QuantumCircuit(n)
+    if gate == "z":
+        circuit.z(0)
+    else:
+        circuit.cx(0, 1)
 
-    single_qubit_circ = QuantumCircuit(1, 1)
-    # noise model is defined on gates so include the gate to
-    # demonstrate noise
-    single_qubit_circ.z(0)
+    model = NoiseModel()
+    model.add_all_qubit_quantum_error(pauli_error([(error, 1.0)]), [gate])
 
-    noiseless_exp_value = 1.0
-
-    expectation_value = execute_with_shots_and_noise(
-        circuit=single_qubit_circ,
-        obs=ONE_QUBIT_GS_PROJECTOR,
-        noise_model=initialized_depolarizing_noise(NOISE),
-        shots=SHOTS,
-    )
-    # anticipate that the expectation value will be less than
-    # the noiseless simulation of the same circuit
-    assert expectation_value < noiseless_exp_value
-
-
-def test_execute_with_shots_and_depolarizing_noise_two_qubit():
-    """Tests the noisy sampling executor across increasing levels of
-    two qubit gate noise.
-    """
-
-    two_qubit_circ = QuantumCircuit(2, 2)
-    # noise model is defined on gates so include the gate to
-    # demonstrate noise
-    two_qubit_circ.cx(0, 1)
-
-    noiseless_exp_value = 1.0
-
-    expectation_value = execute_with_shots_and_noise(
-        circuit=two_qubit_circ,
-        obs=TWO_QUBIT_GS_PROJECTOR,
-        noise_model=initialized_depolarizing_noise(NOISE),
-        shots=SHOTS,
-    )
-    # anticipate that the expectation value will be less than
-    # the noiseless simulation of the same circuit
-    assert expectation_value < noiseless_exp_value
+    # Each computational basis state has its integer label as eigenvalue.
+    obs = np.diag(np.arange(2**n))
+    value = execute_with_shots_and_noise(circuit, obs, model, shots=1)
+    assert value == 2**n - 1
 
 
 def test_circuit_is_not_mutated_by_executors():
