@@ -49,6 +49,10 @@ which is the single source of truth for version information. Between releases th
 version remains that of the latest release, so bump it here to the new version
 according to [SemVer](https://semver.org/).
 
+Run `uv lock` to update Mitiq's version in `uv.lock`. Review the diff to
+confirm that only the version under `name = "mitiq"` changed. Run
+`uv lock --check` to verify the lockfile and include it in the release PR.
+
 ### Create a release pull request
 
 A pull request with the changes mentioned above should be created against the _main_ branch as part of the release preparation. 
@@ -60,7 +64,7 @@ This includes additional steps, such as running a link checker to verify all lin
 
 ## Do the release
 
-Once the above changes in the `CHANGELOG.md` and `pyproject.toml` are merged into main, you are ready to do the release.
+Once the changes to `CHANGELOG.md`, `pyproject.toml`, and `uv.lock` are merged into main, you are ready to do the release.
 
 ### Create a new tag
 
