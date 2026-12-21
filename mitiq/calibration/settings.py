@@ -364,11 +364,19 @@ class Settings:
             elif circuit_type == "rotated_rb":
                 theta = benchmark["theta"]
                 if num_qubits == 1:
-                    circuit = generate_rotated_rb_circuits(num_qubits, depth)[
-                        0
-                    ]
-                    p = (2 / 3) * np.sin(theta / 2) ** 2
-                    ideal = {"0": p, "1": 1 - p}
+                    circuit = cast(
+                        cirq.Circuit,
+                        generate_rotated_rb_circuits(
+                            num_qubits, depth, theta=theta
+                        )[0],
+                    )
+                    state = cirq.final_state_vector(
+                        circuit, dtype=np.complex128
+                    )
+                    ideal = {
+                        "0": float(abs(state[0]) ** 2),
+                        "1": float(abs(state[1]) ** 2),
+                    }
                 else:
                     raise NotImplementedError(
                         """rotated rb circuits with >1 qubits
