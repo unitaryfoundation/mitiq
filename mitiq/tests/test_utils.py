@@ -283,6 +283,19 @@ def test_pop_measurements_and_add_measurements():
     assert _equal(copy, circ)
 
 
+def test_append_measurements_keeps_idle_qubit_record_last() -> None:
+    """An idle qubit must not be measured first when a key is reused."""
+    a, b = LineQubit.range(2)
+    circuit = Circuit()
+    circuit.append(X(a))
+    first = ops.measure(a, key="m")
+    second = ops.measure(b, key="m")
+
+    _append_measurements(circuit, [(1, first), (2, second)])
+
+    assert list(circuit.all_operations()) == [X(a), first, second]
+
+
 @pytest.mark.parametrize("gate", [X**3, Y**-3, Z**-1, H**-1])
 def test_simplify_gate_exponent(gate):
     # Check exponent is simplified to 1

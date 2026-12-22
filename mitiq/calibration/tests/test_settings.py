@@ -219,14 +219,15 @@ def test_get_problem():
     assert settings.get_problem(problem.id) is problem
 
 
-def test_make_circuits_rotated_rb_circuits():
+@pytest.mark.parametrize("theta", [0.0, np.pi / 3])
+def test_make_circuits_rotated_rb_circuits(theta: float) -> None:
     settings = Settings(
         benchmarks=[
             {
                 "circuit_type": "rotated_rb",
                 "num_qubits": 1,
                 "circuit_depth": 10,
-                "theta": np.pi / 3,
+                "theta": theta,
             }
         ],
         strategies=[
@@ -239,7 +240,13 @@ def test_make_circuits_rotated_rb_circuits():
     )
     problems = settings.make_problems()
     assert len(problems) == 1
-    assert problems[0].type == "rotated_rb"
+    problem = problems[0]
+    assert problem.type == "rotated_rb"
+    assert any(
+        op.gate == cirq.rz(theta) for op in problem.circuit.all_operations()
+    )
+    p0, p1 = np.abs(cirq.unitary(problem.circuit)[:, 0]) ** 2
+    assert problem.ideal_distribution == pytest.approx({"0": p0, "1": p1})
 
 
 def test_make_circuits_rotated_rb_circuits_invalid_qubits():

@@ -89,6 +89,14 @@ def test_closest_clifford_equidistant(angle, neighbor_indices):
     assert float(closest_clifford(angle)) in expected
 
 
+def test_closest_clifford_equidistant_deterministic():
+    """Passing the same RandomState produces identical equidistant choices."""
+    angles = np.array([np.pi / 4, 3 * np.pi / 4, 5 * np.pi / 4])
+    res1 = closest_clifford(angles, random_state=np.random.RandomState(7))
+    res2 = closest_clifford(angles, random_state=np.random.RandomState(7))
+    assert np.array_equal(res1, res2)
+
+
 def test_random_clifford():
     assert set(random_clifford(20, np.random.RandomState(1))).issubset(
         _CLIFFORD_ANGLES

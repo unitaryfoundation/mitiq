@@ -298,7 +298,9 @@ class Calibrator:
                         MeasurementResult,
                         self._ideal_cirq_executor.run([circ])[0],
                     )
-                    problem.ideal_distribution = result.prob_distribution()
+                    problem.ideal_distribution = _calibration_distribution(
+                        result
+                    )
 
     @property
     def cirq_executor(self) -> Executor:
@@ -456,6 +458,22 @@ class Calibrator:
         )
 
 
+def _calibration_distribution(
+    result: MeasurementResult,
+) -> dict[str, float]:
+    """Return probabilities in the calibrator's sorted qubit order."""
+    indices = result.qubit_indices or ()
+    distribution = result.prob_distribution()
+    if list(indices) == sorted(indices):
+        return distribution
+
+    columns = sorted(range(len(indices)), key=indices.__getitem__)
+    return {
+        "".join(bits[column] for column in columns): probability
+        for bits, probability in distribution.items()
+    }
+
+
 def convert_to_expval_executor(executor: Executor, bitstring: str) -> Executor:
     """Constructs a new executor returning an expectation value given by the
     probability that the circuit outputs the most likely state according to the
@@ -464,8 +482,8 @@ def convert_to_expval_executor(executor: Executor, bitstring: str) -> Executor:
     Args:
         executor: Executor which returns a :class:`.MeasurementResult`
             (bitstrings).
-        bitstring: The bitstring to measure the probability of. Defaults to
-            ground state bitstring "00...0".
+        bitstring: The bitstring to measure, ordered by increasing qubit
+            index.
 
     Returns:
         A tuple containing an executor returning expectation values and,
@@ -479,7 +497,7 @@ def convert_to_expval_executor(executor: Executor, bitstring: str) -> Executor:
                 cirq.measure(sorted(circuit_with_meas.all_qubits()))
             )
         raw = cast(MeasurementResult, executor.run([circuit_with_meas])[0])
-        distribution = raw.prob_distribution()
+        distribution = _calibration_distribution(raw)
         return distribution.get(bitstring, 0.0)
 
     return Executor(expval_executor)  # type: ignore [arg-type]

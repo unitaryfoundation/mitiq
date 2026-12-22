@@ -105,17 +105,22 @@ def _pop_measurements(
 def _append_measurements(
     circuit: Circuit, measurements: list[tuple[int, ops.Operation]]
 ) -> None:
-    """Appends all measurements into the final moment of the circuit.
+    """Append terminal measurements in their original record order.
 
     Args:
         circuit: a quantum circuit as a :class:`cirq.Circuit`.
         measurements: measurements to perform.
     """
-    new_measurements: list[tuple[int, ops.Operation]] = []
-    for i in range(len(measurements)):
-        # Make sure the moment to insert into is the last in the circuit
-        new_measurements.append((len(circuit) + 1, measurements[i][1]))
-    circuit.batch_insert(new_measurements)
+    seen_keys: set[str] = set()
+    for _, op in measurements:
+        key = cirq.measurement_key_name(op)
+        if key in seen_keys:
+            # An idle qubit could otherwise be measured before an earlier
+            # occurrence of this key on another qubit.
+            circuit.append(op, strategy=cirq.InsertStrategy.NEW)
+        else:
+            circuit.append(op)
+            seen_keys.add(key)
 
 
 def _equal(

@@ -13,7 +13,13 @@ import cirq
 import networkx as nx
 import numpy as np
 
-from mitiq import QPROGRAM, SUPPORTED_PROGRAM_TYPES, Executor
+from mitiq import (
+    QPROGRAM,
+    SUPPORTED_PROGRAM_TYPES,
+    Executor,
+    Observable,
+    QuantumResult,
+)
 from mitiq.benchmarks import (
     generate_ghz_circuit,
     generate_mirror_circuit,
@@ -162,10 +168,15 @@ class Strategy:
         if self.technique is MitigationTechnique.PEC:
             self.technique_params.setdefault("noise_bias", 0)
 
-            def partial_pec(circuit: cirq.Circuit, execute: Executor) -> float:
+            def partial_pec(
+                circuit: QPROGRAM,
+                executor: Executor | Callable[[QPROGRAM], QuantumResult],
+                observable: Observable | None = None,
+            ) -> float:
                 rep_function = self.technique_params["representation_function"]
                 operations = []
-                for op in circuit.all_operations():
+                cirq_circuit, _ = convert_to_mitiq(circuit)
+                for op in cirq_circuit.all_operations():
                     if len(op.qubits) >= 2 and op not in operations:
                         operations.append(cirq.Circuit(op))
 
@@ -192,7 +203,8 @@ class Strategy:
                     ]
                 return self.technique.mitigation_function(
                     circuit,
-                    execute,
+                    executor,
+                    observable=observable,
                     representations=reps,
                     num_samples=num_samples,
                 )
@@ -352,11 +364,19 @@ class Settings:
             elif circuit_type == "rotated_rb":
                 theta = benchmark["theta"]
                 if num_qubits == 1:
-                    circuit = generate_rotated_rb_circuits(num_qubits, depth)[
-                        0
-                    ]
-                    p = (2 / 3) * np.sin(theta / 2) ** 2
-                    ideal = {"0": p, "1": 1 - p}
+                    circuit = cast(
+                        cirq.Circuit,
+                        generate_rotated_rb_circuits(
+                            num_qubits, depth, theta=theta
+                        )[0],
+                    )
+                    state = cirq.final_state_vector(
+                        circuit, dtype=np.complex128
+                    )
+                    ideal = {
+                        "0": float(abs(state[0]) ** 2),
+                        "1": float(abs(state[1]) ** 2),
+                    }
                 else:
                     raise NotImplementedError(
                         """rotated rb circuits with >1 qubits

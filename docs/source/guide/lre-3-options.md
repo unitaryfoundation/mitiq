@@ -130,16 +130,19 @@ hyperparameter affecting the performance of the technique.
 
 ## Chunking a circuit into fewer layers
 
-When you have a large circuit, the size of the sample matrix increases as the number of monomial terms scale polynomially. The size of the sample matrix influences sampling cost. In such a case, a circuit of 100 layers could be grouped into 4 chunks where each chunk consists of 25 collated layers. The noise scaling function {func}`.multivariate_layer_scaling`
-treats each chunk as a layer to be scaled when the parameter `num_chunks` is used. Thus, for the 100 layer circuit grouped into 4 chunks with `degree = 2` and `fold_multiplier = 2`, only 15 noise-scaled circuits are created i.e. sample matrix is reduced to dimension $15 \times 15$.
+Use `num_chunks` to reduce the number of circuits you need to run.
+For example, at `degree=2`, scaling 100 layers independently requires
+5,151 circuits. With `num_chunks=4`, {func}`.multivariate_layer_scaling`
+scales four groups of 25 layers independently. This reduces the number
+of [folding patterns](lre-5-theory.md) to $\binom{4+2}{2}=15$.
 
 ```{caution}
 Reducing the sampling cost by chunking the circuit can affect the performance of the technique.
 ```
 
-Suppose we want to chunk our example circuit into 2 chunks while using `degree = 2` and
-`fold_multiplier = 2`. The sample matrix defined by the monomial terms is reduced in size as chunking the circuit
-will create a new monomial basis for the extrapolating polynomial.
+For the example circuit, set `num_chunks=2`, `degree=2`, and
+`fold_multiplier=2`. The extrapolating polynomial now has two variables,
+one per chunk, and six monomials.
 
 $$\{1, λ_1, λ_2, λ_1^2, λ_1 λ_2, λ_2^2\}$$
 

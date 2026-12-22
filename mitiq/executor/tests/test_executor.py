@@ -6,15 +6,18 @@
 """Unit tests for Collector."""
 
 from random import choices
+from typing import Any, get_type_hints
 
 import cirq
 import numpy as np
+import pennylane as qml
 import pyquil
 import pytest
-from qiskit import QuantumCircuit
+from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
 
-from mitiq import MeasurementResult
+from mitiq import MeasurementResult, cdr, ddd, lre, pec, qse, zne
 from mitiq.executor.executor import Executor
+from mitiq.experimental import trex
 from mitiq.interface.mitiq_cirq import (
     compute_density_matrix,
     sample_bitstrings,
@@ -151,6 +154,39 @@ def test_run_executor_identical_circuits_batched(ncircuits, executor):
 
     assert np.allclose(results, np.zeros(ncircuits))
     assert collector.calls_to_executor == 1
+
+
+def test_deduplication_preserves_pennylane_wires():
+    # Cirq drops the barrier, so converting back would move X to wire 0.
+    tape = qml.tape.QuantumTape([qml.X(1), qml.Barrier(wires=[0, 1])])
+
+    def active_wire(tapes) -> list[float]:
+        return [float(t.operations[0].wires[0]) for t in tapes]
+
+    executor = Executor(active_wire)
+    assert executor.run([tape, tape.copy()], force_run_all=False) == [1, 1]
+    assert len(executor.executed_circuits) == 1
+    assert executor.executed_circuits[0] is tape
+
+
+def test_run_executor_preserves_qiskit_register_order():
+    # Both circuits convert to the same Cirq measurement key, "a_0".
+    q = QuantumRegister(1, "q")
+    a, b = ClassicalRegister(1, "a"), ClassicalRegister(1, "b")
+    first = QuantumCircuit(q, a, b)
+    second = QuantumCircuit(q, b, a)
+    for circuit in (first, second):
+        circuit.measure(q, a)
+
+    def measured_bit(circuit) -> float:
+        return float(circuit.find_bit(circuit.data[-1].clbits[0]).index)
+
+    executor = Executor(measured_bit)
+    results = executor.run([first, second, first.copy()], force_run_all=False)
+    assert results == [0, 1, 0]
+    assert executor.calls_to_executor == 2
+    assert executor.executed_circuits[0] is first
+    assert executor.executed_circuits[1] is second
 
 
 @pytest.mark.parametrize("batch_size", (1, 2, 10))
@@ -405,3 +441,60 @@ def test_executor_unknown_type():
         match="Could not parse executed results",
     ):
         executor.evaluate(circuit, obs)
+
+
+_x = cirq.Circuit(cirq.X(cirq.LineQubit(0)))
+_z = Observable(PauliString("Z"))
+_rep = pec.represent_operation_with_global_depolarizing_noise(_x, 0.0)
+
+
+@pytest.mark.parametrize(
+    "density, shots",
+    [
+        (executor_density_matrix_typed, executor_measurements_typed),
+        (executor_density_matrix_batched, executor_measurements_batched),
+    ],
+    ids=["serial", "batched"],
+)
+@pytest.mark.parametrize(
+    "technique, kwargs",
+    [
+        (zne, {}),
+        (lre, dict(degree=1, fold_multiplier=1)),
+        (cdr, dict(simulator=executor_density_matrix_typed)),
+        (qse, dict(check_operators=[PauliString("I")], code_hamiltonian=_z)),
+        (pec, dict(representations=[_rep], num_samples=2)),
+        (ddd, dict(rule=ddd.rules.xx)),
+        (trex, dict(num_randomizations=2)),
+    ],
+)
+def test_mitigated_executor(technique, kwargs, density, shots):
+    raw = shots if technique is trex else density
+    batched = Executor(raw).can_batch
+    original = raw.__annotations__.copy()
+    wrapped = technique.mitigate_executor(raw, observable=_z, **kwargs)
+
+    assert raw.__annotations__ == original
+    assert wrapped.__wrapped__ is raw
+    assert wrapped.__name__ == raw.__name__
+    assert wrapped.__doc__ == raw.__doc__
+    assert get_type_hints(wrapped)["return"] == (
+        list[float] if batched else float
+    )
+    runner = Executor(wrapped)
+    assert runner.can_batch == batched
+    assert runner.evaluate(_x * 5) == pytest.approx([-1.0])
+
+    if technique in (pec, ddd, trex):
+        full = technique.mitigate_executor(
+            raw, observable=_z, full_output=True, **kwargs
+        )
+        result = tuple[float, dict[str, Any]]
+        assert get_type_hints(full)["return"] == (
+            list[result] if batched else result
+        )
+        runner = Executor(full)
+        assert runner.can_batch == batched
+        value, metadata = runner.run([_x])[0]
+        assert value == pytest.approx(-1)
+        assert isinstance(metadata, dict)

@@ -20,6 +20,7 @@ from __future__ import annotations
 import cirq
 import numpy as np
 
+from mitiq import zne
 from mitiq.executor.executor import Executor
 from mitiq.observable import Observable, PauliString
 
@@ -59,3 +60,14 @@ def test_evaluate_with_observable_under_pep563():
     results = Executor(density_matrix_executor).evaluate(circuit, obs)
 
     assert np.allclose(results, [1.0])
+
+
+def test_zne_decorator_under_pep563():
+    @zne.zne_decorator(Observable(PauliString("Z")))
+    def density_batch(circuits: list[cirq.Circuit]) -> list[np.ndarray]:
+        return [cirq.final_density_matrix(c) for c in circuits]
+
+    x = cirq.Circuit(cirq.X(cirq.LineQubit(0)))
+    assert np.allclose(
+        Executor(density_batch).evaluate([x * 5, x * 6]), [-1, 1]
+    )

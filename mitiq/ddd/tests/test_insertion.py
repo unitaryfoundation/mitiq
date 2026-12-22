@@ -5,6 +5,8 @@
 
 """Unit tests for DDD slack windows and DDD insertion tools."""
 
+import logging
+
 import cirq
 import numpy as np
 import pyquil
@@ -317,3 +319,29 @@ def test_insert_sequences_with_qiskit_rule():
 
     result = insert_ddd_sequences(circuit, rule=qiskit_xx)
     assert result == expected
+
+
+@pytest.mark.parametrize(
+    "gap, rule, windows, inserted",
+    [
+        (0, xx, 0, 0),
+        (1, xx, 0, 0),
+        (2, xx, 1, 1),
+        (2, xyxy, 1, 0),
+    ],
+)
+def test_insert_ddd_sequences_logs_summary(
+    caplog, gap, rule, windows, inserted
+):
+    """Count eligible windows and nonempty sequences separately."""
+    q = cirq.LineQubit(0)
+    circuit = cirq.Circuit(cirq.X(q), [cirq.I(q)] * gap, cirq.X(q))
+
+    with caplog.at_level(logging.INFO, logger="mitiq.ddd.insertion"):
+        result = insert_ddd_sequences(circuit, rule=rule)
+
+    assert (result != circuit) == bool(inserted)
+    assert (
+        f"DDD: idle windows of at least 2 moments: {windows}, "
+        f"sequences inserted: {inserted}" in caplog.messages
+    )
