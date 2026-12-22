@@ -1068,11 +1068,54 @@ def test_fold_and_squash_random_circuits_random_stretches():
 
 
 def test_default_weight():
-    """Tests default weight of an n-qubit gates is 0.99**n."""
+    """Tests default weight of an n-qubit gate is 1 - 0.99**n.
+
+    The default fidelity of an unspecified gate is 0.99**n, and weights
+    are infidelities, as they are for explicitly specified fidelities.
+    """
     qreg = LineQubit.range(3)
-    assert np.isclose(_default_weight(ops.H.on(qreg[0])), 0.99)
-    assert np.isclose(_default_weight(ops.CZ.on(qreg[0], qreg[1])), 0.9801)
-    assert np.isclose(_default_weight(ops.TOFFOLI.on(*qreg[:3])), 0.970299)
+    assert np.isclose(_default_weight(ops.H.on(qreg[0])), 1 - 0.99)
+    assert np.isclose(
+        _default_weight(ops.CZ.on(qreg[0], qreg[1])), 1 - 0.99**2
+    )
+    assert np.isclose(_default_weight(ops.TOFFOLI.on(*qreg[:3])), 1 - 0.99**3)
+
+
+def test_fold_gates_at_random_default_fidelity_matches_explicit():
+    """Tests that leaving a gate unspecified folds the same as spelling
+    out its default fidelity (issue #3196).
+    """
+    qreg = LineQubit.range(2)
+    circ = Circuit(ops.H.on(qreg[0]), ops.CNOT.on(*qreg))
+    implicit = fold_gates_at_random(
+        circ, scale_factor=1.5, seed=0, fidelities={"double": 0.9}
+    )
+    explicit = fold_gates_at_random(
+        circ,
+        scale_factor=1.5,
+        seed=0,
+        fidelities={"single": 0.99, "double": 0.9},
+    )
+    assert _equal(implicit, explicit)
+
+
+def test_create_weight_mask_default_fidelity():
+    """Tests the weight mask for unspecified gates, including a
+    two-qubit gate and an explicit fidelity of one.
+    """
+    qreg = LineQubit.range(2)
+    circ = Circuit(ops.H.on(qreg[0]), ops.CNOT.on(*qreg))
+    # The unspecified two-qubit gate gets the default weight
+    # 1 - 0.99**2, exactly as if "double": 0.99**2 were passed.
+    assert _create_weight_mask(circ, {"single": 0.9}) == (
+        _create_weight_mask(circ, {"single": 0.9, "double": 0.99**2})
+    )
+    # A fidelity of one means zero weight; the unspecified gate still
+    # gets its default weight.
+    weight_mask = _create_weight_mask(circ, {"single": 1.0})
+    assert np.allclose(weight_mask, [0.0, 1 - 0.99**2])
+    # With no fidelities at all, every gate gets its default weight.
+    assert np.allclose(_create_weight_mask(circ, {}), [0.01, 0.0199])
 
 
 @pytest.mark.parametrize("qiskit", [True, False])
@@ -1314,7 +1357,7 @@ def test_create_weight_mask_with_rotation_fidelities():
     # Rotation keys override the "single" key.
     fidelities = {"single": 1.0, "rx": 0.9}
     weight_mask = _create_weight_mask(circ, fidelities)
-    assert np.allclose(weight_mask, [0.1, 0.0, 0.0, 0.99**2])
+    assert np.allclose(weight_mask, [0.1, 0.0, 0.0, 1 - 0.99**2])
 
 
 def test_create_fold_mask_with_real_scale_factors_at_random():
