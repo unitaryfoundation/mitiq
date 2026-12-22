@@ -25,11 +25,7 @@ from mitiq.experimental.shadows.shadows_utils import (
     create_string,
     valid_bitstrings,
 )
-from mitiq.utils import (
-    matrix_kronecker_product,
-    operator_from_ptm_vector,
-    operator_ptm_vector_rep,
-)
+from mitiq.utils import matrix_kronecker_product
 
 # Local unitaries to measure Pauli operators in the Z basis
 PAULI_MAP = {
@@ -40,6 +36,14 @@ PAULI_MAP = {
 
 ZERO_STATE = np.array([[1, 0], [0, 0]])
 ONE_STATE = np.array([[0, 0], [0, 1]])
+
+# The identity and traceless parts of a Pauli measurement projector
+# (I + (-1)**bit * P) / 2, indexed by the support mask bit.
+_PROJECTOR_PARTS = {
+    (bit, str(pauli)): np.stack([np.eye(2), sign * cirq.unitary(pauli)]) / 2
+    for pauli in (cirq.X, cirq.Y, cirq.Z)
+    for bit, sign in (("0", 1), ("1", -1))
+}
 
 
 def get_single_shot_pauli_fidelity(
@@ -155,14 +159,6 @@ def classical_snapshot(
     Raises:
         ValueError: If the calibration omits any qubit support mask.
     """
-    # the calibrated inverse channel is diagonal in the PTM rep., so the
-    # per-qubit factors are computed there and converted back to matrices
-    I_ptm = operator_ptm_vector_rep(np.eye(2) / np.sqrt(2))
-    pi_zero = np.outer(I_ptm, I_ptm)
-    pi_one = np.eye(4) - pi_zero
-    pi_zero = np.diag(pi_zero)
-    pi_one = np.diag(pi_one)
-
     if isinstance(fidelities, dict):
         num_qubits = len(bitstring)
         if len(fidelities) != 2**num_qubits or any(
@@ -174,35 +170,32 @@ def classical_snapshot(
                 "every qubit support mask. Re-run pauli_twirling_calibrate "
                 f"with locality={num_qubits}."
             )
-        elements = []
-        for bits, fidelity in fidelities.items():
-            local_rhos = []
-            for b1, b2, pauli in zip(bits, bitstring, paulistring):
-                # get pi for each qubit based on calibration measurement
-                pi = pi_zero if b1 == "0" else pi_one
-                # get state for each qubit based on shadow measurement
-                state = ZERO_STATE if b2 == "0" else ONE_STATE
-                # get U for each qubit based on shadow measurement
-                U = PAULI_MAP[pauli]
-                local_ptm_vector = pi * operator_ptm_vector_rep(
-                    U.conj().T @ state @ U
-                )
-                local_rhos.append(operator_from_ptm_vector(local_ptm_vector))
-            elements.append(
-                1 / fidelity * matrix_kronecker_product(local_rhos)
-            )
-        rho_snapshot = np.sum(elements, axis=0)
-    else:
-        local_rhos = []
-        for bit, pauli in zip(bitstring, paulistring):
-            state = ZERO_STATE if bit == "0" else ONE_STATE
-            U = PAULI_MAP[pauli]
-            # apply inverse of the quantum channel,get PTM vector rep
-            local_rho = 3.0 * (U.conj().T @ state @ U) - cirq.unitary(cirq.I)
-            local_rhos.append(local_rho)
+        # Each axis indexes one mask bit, most significant bit first.
+        dim = 2**num_qubits
+        weights = np.empty(dim, dtype=complex)
+        for mask, fidelity in fidelities.items():
+            weights[int(mask, 2)] = 1 / fidelity
+        tensor = weights.reshape((2,) * num_qubits)
 
-        rho_snapshot = matrix_kronecker_product(local_rhos)
-    return rho_snapshot
+        # Sum over the next mask bit and append the qubit's row and column
+        # axes. Each step doubles the tensor size, up to 4**num_qubits.
+        for bit, pauli in zip(bitstring, paulistring):
+            tensor = np.tensordot(
+                tensor, _PROJECTOR_PARTS[bit, pauli], axes=(0, 0)
+            )
+
+        # Group all row axes before all column axes, as in a Kronecker product.
+        rows = tuple(range(0, 2 * num_qubits, 2))
+        cols = tuple(range(1, 2 * num_qubits, 2))
+        return tensor.transpose(rows + cols).reshape(dim, dim)
+
+    local_rhos = []
+    for bit, pauli in zip(bitstring, paulistring):
+        state = ZERO_STATE if bit == "0" else ONE_STATE
+        U = PAULI_MAP[pauli]
+        local_rho = 3.0 * (U.conj().T @ state @ U) - cirq.unitary(cirq.I)
+        local_rhos.append(local_rho)
+    return matrix_kronecker_product(local_rhos)
 
 
 def shadow_state_reconstruction(
@@ -223,13 +216,22 @@ def shadow_state_reconstruction(
     """
     bitstrings, paulistrings = shadow_measurement_outcomes
 
-    return np.mean(
-        [
-            classical_snapshot(bitstring, paulistring, fidelities)
-            for bitstring, paulistring in zip(bitstrings, paulistrings)
-        ],
-        axis=0,
+    snapshots = (
+        classical_snapshot(bitstring, paulistring, fidelities)
+        for bitstring, paulistring in zip(bitstrings, paulistrings)
     )
+    state = next(snapshots, None)
+    if state is None:
+        # Preserve NumPy's warning and NaN for an empty mean.
+        return np.mean([], axis=0)
+
+    count = 1
+    for snapshot in snapshots:
+        # A real Z-basis snapshot can be followed by a complex one.
+        state = state + snapshot
+        count += 1
+    state /= count
+    return state
 
 
 def expectation_estimation_shadow(

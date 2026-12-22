@@ -115,6 +115,23 @@ def test_classical_snapshot_cal():
     )
 
 
+def test_classical_snapshot_correlated_fidelities() -> None:
+    # Different weights for 01 and 10 expose swapped qubits. The 11
+    # fidelity is independent of the single-qubit fidelities.
+    fidelities = {"11": 0.2, "01": 0.5, "00": 1.0, "10": -0.25}
+    identity = np.eye(2)
+    y = np.array([[0, -1j], [1j, 0]])
+    z = np.diag([1, -1])
+    expected = (
+        np.eye(4)
+        + 2 * np.kron(identity, z)
+        + 4 * np.kron(y, identity)
+        - 5 * np.kron(y, z)
+    ) / 4
+    snapshot = classical_snapshot("10", "YZ", fidelities)
+    np.testing.assert_allclose(snapshot, expected, atol=1e-12)
+
+
 def test_classical_snapshot():
     b_list = "01"
     u_list = "XY"
@@ -169,6 +186,24 @@ def test_shadow_state_reconstruction_cal():
     assert state.shape == (4, 4)
     np.testing.assert_almost_equal(np.trace(state), 1.0)
     np.testing.assert_almost_equal(state, expected_state)
+
+
+@pytest.mark.parametrize(
+    "fidelities, weight", [(None, 3.0), ({"0": 1.0, "1": 0.25}, 4.0)]
+)
+def test_shadow_state_reconstruction_mixed_bases(
+    fidelities: dict[str, float] | None, weight: float
+) -> None:
+    # Averaging Z+ and Y- gives I/2 + weight * (Z - Y)/4.
+    outcomes = (["0", "1"], ["Z", "Y"])
+    expected = np.eye(2) / 2 + weight / 4 * np.array([[1, 1j], [-1j, -1]])
+    result = shadow_state_reconstruction(outcomes, fidelities)
+    np.testing.assert_allclose(result, expected, atol=1e-12)
+
+
+def test_shadow_state_reconstruction_empty() -> None:
+    with pytest.warns(RuntimeWarning):
+        assert np.isnan(shadow_state_reconstruction(([], [])))
 
 
 def test_expectation_estimation_shadow():
