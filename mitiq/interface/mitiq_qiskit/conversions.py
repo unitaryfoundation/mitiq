@@ -13,6 +13,7 @@ from typing import Any
 import cirq
 import numpy as np
 import qiskit
+from cirq.circuits.qasm_output import QasmUGate
 from cirq.contrib.qasm_import import circuit_from_qasm
 from cirq.contrib.qasm_import.exception import QasmException
 from qiskit import qasm2
@@ -213,6 +214,18 @@ def _transform_registers(
     return pass_manager.run(circuit)
 
 
+def _inverse_u_gate_to_u_gate(op: cirq.Operation, _: int) -> cirq.Operation:
+    """Returns the inverse of a U gate as a U gate and any other operation
+    unchanged. Cirq keeps no angles for that inverse and exports it as three
+    rotations.
+    """
+    original = cirq.inverse(op.gate, None)
+    if not isinstance(original, QasmUGate):
+        return op
+    inverse = QasmUGate(-original.theta, -original.lmda, -original.phi)
+    return inverse.on(*op.qubits)
+
+
 def to_qasm(circuit: cirq.Circuit) -> QASMType:
     """Returns a QASM string representing the input Mitiq circuit.
 
@@ -225,6 +238,7 @@ def to_qasm(circuit: cirq.Circuit) -> QASMType:
     # Simplify a copy so exporting does not mutate the caller's circuit.
     circuit = circuit.copy()
     _simplify_circuit_exponents(circuit)
+    circuit = cirq.map_operations(circuit, _inverse_u_gate_to_u_gate)
     return circuit.to_qasm()
 
 
