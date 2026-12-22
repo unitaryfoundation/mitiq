@@ -10,6 +10,7 @@
 from collections import Counter
 from fractions import Fraction
 from itertools import combinations_with_replacement
+from math import prod
 from operator import index
 from typing import Any
 
@@ -56,7 +57,7 @@ def _full_monomial_basis_term_exponents(
     # Enumerate layers in reverse, then reverse each degree block to
     # preserve the original ordering by (sum(term), term[::-1]).
     reversed_layers = range(num_layers - 1, -1, -1)
-    for total_degree in range(degree + 1):
+    for total_degree in range(index(degree) + 1):
         degree_terms: list[tuple[int, ...]] = []
         for indices in combinations_with_replacement(
             reversed_layers, total_degree
@@ -128,11 +129,10 @@ def sample_matrix(
 
     for i, scale_factors in enumerate(scale_factor_vectors):
         for j, exponent in enumerate(variable_exp):
-            evaluated_terms = []
-            for base, exp in zip(scale_factors, exponent):
-                # raise scale factor value by the exponent dict value
-                evaluated_terms.append(base**exp)
-            sample_matrix[i, j] = np.prod(evaluated_terms)
+            # Keep the product in Python integers until the float assignment.
+            sample_matrix[i, j] = prod(
+                base**exp for base, exp in zip(scale_factors, exponent)
+            )
 
     # verify the matrix is square
     mat_row, mat_cols = sample_matrix.shape

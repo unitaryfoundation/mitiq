@@ -253,6 +253,23 @@ def test_lre_inference_with_chunking():
     assert chunked_sample_matrix_dim[0] < non_chunked_sample_matrix_dim[0]
 
 
+def test_sample_matrix_large_mixed_monomial() -> None:
+    matrix = sample_matrix(test_circuit1, 10, 8, num_chunks=2)
+    # The pattern (5, 5) scales both chunks by 81. Each factor fits
+    # in int64, but their product does not.
+    row = get_scale_factor_vectors(test_circuit1, 10, 8, 2).index((81, 81))
+    col = _full_monomial_basis_term_exponents(2, 10).index((5, 5))
+    assert matrix[row, col] == float(81**10)
+
+
+def test_sample_matrix_fixed_width_degree() -> None:
+    circuit = Circuit(ops.X(qreg1[0]))
+    # Adding 1 to the largest int8 must not wrap the degree range.
+    matrix = sample_matrix(circuit, np.int8(127), 1)
+    assert matrix.shape == (128, 128)
+    assert matrix[-1, -1] == float(255**127)
+
+
 def test_sample_matrix_numerical_stability():
     """Verify sample matrix function works for very large circuits."""
     large_circuit = Circuit([ops.H.on(LineQubit(i)) for i in range(10000)])
