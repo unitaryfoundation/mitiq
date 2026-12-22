@@ -187,15 +187,24 @@ def _fold_all(
 
 # Helper functions for folding by fidelity
 def _default_weight(op: ops.Operation) -> float:
-    """Returns a default weight for an operation."""
-    return 0.99 ** len(op.qubits)
+    """Returns a default weight for an operation.
+
+    Gates without a specified fidelity have a default fidelity of
+    ``0.99**n``, where ``n`` is the number of qubits the gate acts on.
+    As with an explicitly specified fidelity ``f``, the weight is the
+    infidelity ``1 - f``.
+    """
+    # Round to match the explicit-fidelity weights in
+    # _create_weight_mask, so that spelling out the default fidelity
+    # gives exactly the same weight as leaving it unspecified.
+    return round(1.0 - 0.99 ** len(op.qubits), 12)
 
 
 def _get_weight_for_gate(
     weights: dict[str, float], op: ops.Operation
 ) -> float:
-    """Returns the weight for a given gate, using a default value of 1.0 if
-    weights is None or if the weight is not specified.
+    """Returns the weight for a given gate, using the default weight
+    (see ``_default_weight``) if the weight is not specified.
 
     Args:
         weights: Dictionary of string keys mapping gates to weights.
