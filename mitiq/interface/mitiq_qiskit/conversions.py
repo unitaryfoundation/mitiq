@@ -219,6 +219,8 @@ def _inverse_u_gate_to_u_gate(op: cirq.Operation, _: int) -> cirq.Operation:
     unchanged. Cirq keeps no angles for that inverse and exports it as three
     rotations.
     """
+    if op.gate is None:
+        return op
     original = cirq.inverse(op.gate, None)
     if not isinstance(original, QasmUGate):
         return op
