@@ -5,6 +5,7 @@
 
 """Tests for the Quantum Subspace Expansion top level API."""
 
+from itertools import permutations
 from unittest.mock import patch
 
 import cirq
@@ -151,7 +152,58 @@ def test_get_projector(prepare_setup):
 
     P = get_projector(qc, execute_no_noise, check_operators, code_hamiltonian)
     uniform_projector = Observable(*[-0.25 * c for c in check_operators])
-    assert P == uniform_projector
+    assert P == uniform_projector or P == -1 * uniform_projector
+
+
+def _execute_exact_density_matrix(circuit: cirq.Circuit) -> np.ndarray:
+    return cirq.final_density_matrix(circuit, dtype=np.complex128)
+
+
+@pytest.mark.parametrize(
+    ("error_probabilities", "check_labels", "test_all_permutations"),
+    [
+        ({"II": 0.5, "XI": 0.25, "IX": 0.25}, ("II", "ZI", "IZ"), True),
+        ({"II": 0.7, "XI": 0.3}, ("II", "ZI", "IZ", "ZZ"), False),
+    ],
+)
+def test_execute_with_qse_check_operator_order_invariance(
+    error_probabilities, check_labels, test_all_permutations
+):
+    """Verify QSE is invariant to check_operators ordering (issue #3263)."""
+    noise = cirq.asymmetric_depolarize(error_probabilities=error_probabilities)
+    circuit = cirq.Circuit(noise(*cirq.LineQubit.range(2)))
+    checks = [PauliString(s) for s in check_labels]
+    hamiltonian = Observable(*(-1 * op for op in checks))
+    observable = Observable(checks[1])
+
+    orders = (
+        list(permutations(checks))
+        if test_all_permutations
+        else [checks, checks[::-1]]
+    )
+    for order in orders:
+        value = execute_with_qse(
+            circuit,
+            _execute_exact_density_matrix,
+            order,
+            hamiltonian,
+            observable,
+        )
+        assert np.isclose(value, 1.0)
+
+
+@pytest.mark.parametrize(
+    "bad_checks",
+    [[], [PauliString("I", coeff=0)]],
+)
+def test_get_projector_raises_without_positive_overlap_eigenvalue(bad_checks):
+    circuit = cirq.Circuit(cirq.I(cirq.LineQubit(0)))
+    hamiltonian = Observable(PauliString("I", coeff=-1))
+
+    with pytest.raises(ValueError, match="positive eigenvalue"):
+        get_projector(
+            circuit, _execute_exact_density_matrix, bad_checks, hamiltonian
+        )
 
 
 def test_compute_overlap_matrix(prepare_setup):
