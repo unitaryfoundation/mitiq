@@ -32,7 +32,13 @@ class NoisyOperation:
             contains a single-gate or a short sequence of gates.
         channel_matrix: Superoperator representation of the noisy channel
             which is generated when executing the input ``circuit`` on the
-            noisy quantum computer.
+            noisy quantum computer. For multi-qubit operations, the tensor
+            factors must follow the sorted order of the qubits in the Cirq
+            version of the circuit, i.e., the order used by
+            ``cirq.unitary(circuit)``, and not the order in which a gate lists
+            its qubits. For example, the matrix of ``CNOT(q1, q0)`` must have
+            ``q0`` as first factor. Noisy operations are composed by
+            multiplying their matrices, so all of them must use this order.
 
     Raises:
         TypeError: If ``ideal`` is not a ``QPROGRAM``.

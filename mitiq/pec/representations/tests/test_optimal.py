@@ -4,11 +4,13 @@
 # LICENSE file in the root directory of this source tree.
 
 from itertools import product
+from unittest.mock import patch
 
 import numpy as np
 from cirq import (
     CNOT,
     CZ,
+    TOFFOLI,
     AmplitudeDampingChannel,
     Circuit,
     DepolarizingChannel,
@@ -17,12 +19,15 @@ from cirq import (
     KrausChannel,
     LineQubit,
     ResetChannel,
+    S,
+    T,
     X,
     Y,
     Z,
     kraus,
     phase_damp,
     reset,
+    unitary,
 )
 from pytest import mark, raises
 
@@ -38,6 +43,7 @@ from mitiq.pec.representations import (
     _represent_operation_with_amplitude_damping_noise,
     amplitude_damping_kraus,
     global_depolarizing_kraus,
+    optimal,
     represent_operation_with_local_depolarizing_noise,
 )
 from mitiq.pec.representations.optimal import (
@@ -324,6 +330,57 @@ def test_find_optimal_representation_single_qubit_order(second):
     rep = find_optimal_representation(Circuit(H(q), second(q)), basis)
 
     assert np.allclose(rep.coeffs, [1.0, 0.0], atol=1e-6)
+
+
+@mark.parametrize("flipped", [False, True])
+def test_find_optimal_representation_two_qubit_order(flipped):
+    a, b = LineQubit.range(2)
+    cnot = CNOT(b, a) if flipped else CNOT(a, b)
+    forward, reverse = Circuit(cnot, CZ(a, b)), Circuit(CZ(a, b), cnot)
+    basis = [
+        NoisyOperation(circuit, kraus_to_super([unitary(circuit)]))
+        for circuit in (forward, reverse)
+    ]
+
+    rep = find_optimal_representation(forward, basis)
+
+    assert np.allclose(rep.coeffs, [1.0, 0.0], atol=1e-6)
+
+
+@mark.parametrize(
+    "operations",
+    [
+        lambda a, b, c: [CNOT(a, b)],
+        lambda a, b, c: [CNOT(b, a)],
+        lambda a, b, c: [H(a), CNOT(b, a), S(b)],
+        lambda a, b, c: [H(a), CNOT(c, a), T(b), CNOT(b, c)],
+        lambda a, b, c: [H(b), TOFFOLI(c, a, b), S(a)],
+    ],
+)
+def test_ideal_channel_matches_circuit_unitary(operations):
+    """The channel to represent is the one of the full circuit unitary."""
+    circuit = Circuit(operations(*LineQubit.range(3)))
+    expected = kraus_to_super([unitary(circuit)])
+
+    with patch.object(
+        optimal, "minimize_one_norm", return_value=np.array([1.0])
+    ) as minimize:
+        find_optimal_representation(
+            circuit, [NoisyOperation(circuit, expected)]
+        )
+
+    assert np.allclose(minimize.call_args.args[0], expected, atol=1e-6)
+
+
+def test_find_optimal_representation_two_qubit_noise_order():
+    """Test non-unitary channels acting on a single qubit of a pair."""
+    a, b = LineQubit.range(2)
+    circuit = Circuit(CNOT(b, a), AmplitudeDampingChannel(0.3)(b), H(b))
+    exact = NoisyOperation(circuit, choi_to_super(_circuit_to_choi(circuit)))
+
+    rep = find_optimal_representation(circuit, [exact], tol=1e-6)
+
+    assert np.allclose(rep.coeffs, [1.0], atol=1e-5)
 
 
 def test_find_optimal_representation_mixed_precision() -> None:

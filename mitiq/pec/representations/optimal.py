@@ -10,7 +10,7 @@ from typing import cast
 
 import numpy as np
 import numpy.typing as npt
-from cirq import kraus
+from cirq import Operation, Qid, kraus
 from scipy.optimize import LinearConstraint, minimize
 
 from mitiq import QPROGRAM
@@ -84,6 +84,40 @@ def minimize_one_norm(
     return result.x
 
 
+def _aligned_kraus(
+    op: Operation, qubits: list[Qid]
+) -> list[npt.NDArray[np.complex64]]:
+    """Returns the Kraus operators of ``op`` as matrices acting on all the
+    input ``qubits``, in the given order.
+
+    Args:
+        op: The operation, acting on a subset of ``qubits`` in any order.
+        qubits: The qubits defining the tensor factors of the output matrices.
+    """
+    kraus_ops = cast(list[npt.NDArray[np.complex64]], kraus(op))
+    if list(op.qubits) == qubits:
+        return kraus_ops
+
+    # The matrices from Cirq are ordered as in ``op.qubits``. Append the idle
+    # qubits, then permute the tensor factors into the requested order.
+    idle_qubits = [q for q in qubits if q not in op.qubits]
+    current_order = [*op.qubits, *idle_qubits]
+    num_qubits = len(qubits)
+    row_axes = [current_order.index(q) for q in qubits]
+    col_axes = [num_qubits + axis for axis in row_axes]
+
+    aligned: list[npt.NDArray[np.complex64]] = []
+    for matrix in kraus_ops:
+        identity = np.eye(2 ** len(idle_qubits), dtype=matrix.dtype)
+        tensor = np.kron(matrix, identity).reshape((2,) * (2 * num_qubits))
+        aligned.append(
+            tensor.transpose(row_axes + col_axes).reshape(
+                2**num_qubits, 2**num_qubits
+            )
+        )
+    return aligned
+
+
 def find_optimal_representation(
     ideal_operation: QPROGRAM,
     noisy_operations: list[NoisyOperation],
@@ -109,6 +143,11 @@ def find_optimal_representation(
         noisy_operations: The basis in which the ``ideal_operation``
             should be represented. Must be a list of ``NoisyOperation`` objects
             which are initialized with a numerical superoperator matrix.
+            For multi-qubit operations, the tensor factors of each matrix must
+            follow the sorted order of the qubits in the Cirq version of the
+            circuit, i.e., the order used by ``cirq.unitary(circuit)``, and
+            not the order in which a gate lists its qubits. For example, the
+            matrix of ``CNOT(q1, q0)`` must have ``q0`` as first factor.
         tol: The error tolerance for each matrix element
             of the represented operation.
         initial_guess: Optional initial guess for the coefficients
@@ -123,18 +162,14 @@ def find_optimal_representation(
     """
     ideal_cirq_circuit, _ = convert_to_mitiq(ideal_operation)
 
-    ops = list(ideal_cirq_circuit.all_operations())
+    qubits = sorted(ideal_cirq_circuit.all_qubits())
     super_ops = [
-        kraus_to_super(cast(list[npt.NDArray[np.complex64]], kraus(op)))
-        for op in ops
+        kraus_to_super(_aligned_kraus(op, qubits))
+        for op in ideal_cirq_circuit.all_operations()
     ]
 
-    # Later channels act from the left. Only single-qubit circuits have
-    # unambiguous axes for both the gate and the supplied channel matrices.
-    if len(ideal_cirq_circuit.all_qubits()) == 1:
-        ideal_matrix = functools.reduce(lambda a, b: b @ a, super_ops)
-    else:
-        ideal_matrix = functools.reduce(lambda a, b: a @ b, super_ops)
+    # Later channels act from the left.
+    ideal_matrix = functools.reduce(lambda a, b: b @ a, super_ops)
 
     try:
         basis_matrices = [
