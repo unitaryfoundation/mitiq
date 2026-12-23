@@ -709,3 +709,22 @@ def test_noise_scaling_with_transpile_fallback_keeps_counts():
     expected = simulator.run(circuit, shots=10).result().get_counts()
     assert expected == {"10": 10}
     assert simulator.run(scaled, shots=10).result().get_counts() == expected
+
+
+@pytest.mark.parametrize(
+    "angles", [(0.3, 0.4, 0.5), (0.0, 0.4, 0.5), (3.0, -1.2, 5.9)]
+)
+def test_inverse_of_u_gate_is_one_gate(angles):
+    """The inverse of a U gate is written as one U gate, not as rotations."""
+    qiskit_circuit = qiskit.QuantumCircuit(1)
+    qiskit_circuit.u(*angles, 0)
+    folded = from_qiskit(qiskit_circuit)
+    folded += cirq.inverse(folded) + folded
+
+    result = to_qiskit(folded)
+    assert [i.operation.name for i in result.data] == ["u3", "u3", "u3"]
+    assert qiskit.quantum_info.Operator(result).equiv(qiskit_circuit)
+    only_inverse = to_qiskit(cirq.inverse(from_qiskit(qiskit_circuit)))
+    assert qiskit.quantum_info.Operator(only_inverse).equiv(
+        qiskit_circuit.inverse()
+    )
