@@ -151,17 +151,17 @@ def convert_to_mitiq(circuit: QPROGRAM) -> tuple[cirq.Circuit, str]:
 
     try:
         mitiq_circuit = conversion_function(circuit)  # type: ignore
-    except Exception:
+    except Exception as exc:
         raise CircuitConversionError(
-            "Circuit could not be converted to an internal Mitiq circuit. "
+            "Circuit could not be converted to an internal Mitiq circuit "
+            f"from {input_circuit_type} (type {type(circuit)}). "
+            "See the chained exception for the cause. "
             "This may be because the circuit contains custom gates or Pragmas "
             "(pyQuil). If you think this is a bug or that this circuit should "
             "be supported, you can open an issue at "
-            "https://github.com/unitaryfoundation/mitiq. \n\n Provided "
-            f"circuit has type {type(circuit)} and is:\n\n{circuit}\n\n "
-            "Circuit types supported by Mitiq are "
-            f"\n{SUPPORTED_PROGRAM_TYPES}."
-        )
+            "https://github.com/unitaryfoundation/mitiq.\n\n"
+            f"Circuit types supported by Mitiq are\n{SUPPORTED_PROGRAM_TYPES}."
+        ) from exc
 
     return mitiq_circuit, input_circuit_type
 

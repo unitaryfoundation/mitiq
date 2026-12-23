@@ -18,6 +18,7 @@ from pyquil import Program, gates
 
 from mitiq import SUPPORTED_PROGRAM_TYPES
 from mitiq.interface import (
+    CircuitConversionError,
     UnsupportedCircuitError,
     accept_any_qprogram_as_input,
     accept_qprogram_and_validate,
@@ -129,6 +130,29 @@ def test_to_mitiq_bad_types(item):
         match="Could not determine the package of the input circuit.",
     ):
         convert_to_mitiq(item)
+
+
+def test_to_mitiq_conversion_error_omits_circuit():
+    """The message names the frontend and stays short for long circuits. The
+    parser error is available as the cause."""
+    qasm = (
+        'OPENQASM 2.0;\ninclude "qelib1.inc";\n// my comment\nqreg q[1];\n'
+        + "h q[0];\n" * 1000
+        + "undefined_gate q[0];\n"
+    )
+
+    with pytest.raises(CircuitConversionError) as excinfo:
+        convert_to_mitiq(qasm)
+
+    message = str(excinfo.value)
+    assert "from openqasm" in message
+    assert "h q[0];" not in message
+    assert "my comment" not in message
+    assert len(message.splitlines()) < 10
+
+    cause = excinfo.value.__cause__
+    assert cause is not None
+    assert "undefined_gate" in str(cause)
 
 
 @pytest.mark.parametrize("to_type", SUPPORTED_PROGRAM_TYPES.keys())
