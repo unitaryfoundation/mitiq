@@ -218,6 +218,19 @@ class Executor:
                 "Expected observable to be hermitian. Continue with caution."
             )
 
+        # Reject unsupported result types before running any circuits.
+        if self._result_category is None:
+            message = (
+                f"Could not parse executed results from executor with type "
+                f"{self._executor_return_type}."
+            )
+            if self._executor_return_type in (_FullOutput, list[_FullOutput]):
+                message += (
+                    " Use ``Executor.run`` to get the values with their "
+                    "metadata, or set ``full_output=False``."
+                )
+            raise ValueError(message)
+
         # Check executor and observable compatibility.
         if self._result_category == "float" and observable is not None:
             if self._executor_return_type is not None:
@@ -274,7 +287,7 @@ class Executor:
                 for density_matrix in all_results
             ]
 
-        elif self._result_category == "measurement":
+        else:
             observable = cast(Observable, observable)
             all_results = cast(list[MeasurementResult], all_results)
             results = [
@@ -283,12 +296,6 @@ class Executor:
                 )
                 for i in range(0, len(all_results), result_step)
             ]
-
-        else:
-            raise ValueError(
-                f"Could not parse executed results from executor with type "
-                f"{self._executor_return_type}."
-            )
 
         return results
 
