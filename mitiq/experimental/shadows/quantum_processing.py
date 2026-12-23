@@ -113,18 +113,15 @@ def random_pauli_measurement(
         qubits=qubits,
     )
 
-    results = [
-        executor(rotated_circuit) for rotated_circuit in rotated_circuits
-    ]
-
     shadow_outcomes = []
-    for result in results:
-        bitstring = list(result.get_counts().keys())[0]
-        if len(result.get_counts().keys()) > 1:
+    for rotated_circuit in rotated_circuits:
+        result = executor(rotated_circuit)
+        # Check each result before running the next circuit
+        if result.shots != 1:
             raise ValueError(
                 "The `executor` must return a `MeasurementResult` "
                 "for a single shot"
             )
-        shadow_outcomes.append(bitstring)
+        shadow_outcomes.append(next(iter(result.get_counts())))
 
     return shadow_outcomes, pauli_strings
