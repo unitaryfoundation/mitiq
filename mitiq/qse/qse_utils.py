@@ -10,7 +10,6 @@ from itertools import product
 
 import numpy as np
 import numpy.typing as npt
-from numpy.linalg import pinv
 from scipy.linalg import eigh
 
 from mitiq import QPROGRAM, Executor, Observable, PauliString, QuantumResult
@@ -42,11 +41,28 @@ def get_projector(
         pauli_string_to_expectation_cache,
         code_hamiltonian,
     )
-    # We only want the smallest eigenvalue and corresponding eigenvector
-    _, C = eigh(pinv(S) @ H, subset_by_index=[0, 0])
-    # np float type: np.float64
+    S = 0.5 * (S + S.T)
+    H = 0.5 * (H + H.T)
 
-    Cs = C[:, 0]
+    # Solve H c = lambda S c in the positive eigenspace of S (canonical
+    # orthogonalization) so rank-deficient S is handled without forming the
+    # non-symmetric product pinv(S) @ H.
+    s_vals, s_vecs = eigh(S)
+    if s_vals.size == 0 or s_vals[-1] <= 0:
+        raise ValueError(
+            "Overlap matrix S must have at least one positive eigenvalue."
+        )
+    tol = S.shape[0] * np.finfo(S.dtype).eps * s_vals[-1]
+    keep = s_vals > tol
+    transform = s_vecs[:, keep] / np.sqrt(s_vals[keep])
+
+    h_projected = transform.T @ H @ transform
+    h_projected = 0.5 * (h_projected + h_projected.T)
+    # We only want the smallest eigenvalue and corresponding eigenvector
+    _, C = eigh(h_projected, subset_by_index=[0, 0])
+
+    Cs = transform @ C[:, 0]
+    Cs = Cs / np.linalg.norm(Cs)
     projector = Observable(
         *[check_operators[i] * Cs[i] for i in range(len(check_operators))]
     )
