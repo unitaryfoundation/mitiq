@@ -162,3 +162,24 @@ def test_random_pauli_measurement_output_types(
     )
     assert isinstance(shadow_outcomes[0], str)
     assert isinstance(pauli_strings[0], str)
+
+
+@pytest.mark.parametrize("bitstrings", [[[0], [1]], [[0], [0]]])
+def test_random_pauli_measurement_stops_at_first_multi_shot_result(
+    bitstrings,
+):
+    """Test that a result with several shots raises an error before any
+    further circuit is run, even if all shots are identical."""
+    calls = 0
+
+    def multi_shot_executor(circuit: cirq.Circuit) -> MeasurementResult:
+        nonlocal calls
+        calls += 1
+        return MeasurementResult(bitstrings)
+
+    circuit = simple_test_circuit(cirq.LineQubit.range(1))
+    with pytest.raises(ValueError, match="single shot"):
+        random_pauli_measurement(
+            circuit, num_measurements=5, executor=multi_shot_executor
+        )
+    assert calls == 1
