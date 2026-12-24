@@ -177,7 +177,11 @@ class Strategy:
                 operations = []
                 cirq_circuit, _ = convert_to_mitiq(circuit)
                 for op in cirq_circuit.all_operations():
-                    if len(op.qubits) >= 2 and op not in operations:
+                    if (
+                        len(op.qubits) >= 2
+                        and not cirq.is_measurement(op)
+                        and op not in operations
+                    ):
                         operations.append(cirq.Circuit(op))
 
                 num_samples = self.technique_params["num_samples"]

@@ -182,6 +182,53 @@ def test_PEC_workflow():
     assert isinstance(cal.best_strategy(), Strategy)
 
 
+@pytest.mark.parametrize("num_qubits", [2, 3])
+def test_PEC_calibration_does_not_represent_measurements(num_qubits):
+    noise_level = 0.2
+    pec_strategy = {
+        "technique": "pec",
+        "representation_function": (
+            represent_operation_with_local_depolarizing_noise
+        ),
+        "is_qubit_dependent": True,
+        "noise_level": noise_level,
+    }
+    executed_circuits = []
+
+    def execute(circuit: cirq.Circuit) -> MeasurementResult:
+        executed_circuits.append(circuit)
+        return MeasurementResult([[0] * num_qubits])
+
+    cal = Calibrator(
+        execute,
+        frontend="cirq",
+        settings=Settings(
+            benchmarks=[{"circuit_type": "ghz", "num_qubits": num_qubits}],
+            strategies=[
+                {**pec_strategy, "num_samples": 1},
+                {**pec_strategy, "num_samples": 50},
+            ],
+        ),
+    )
+    cal.run()
+
+    assert len(executed_circuits) == 1 + 1 + 50
+    for circuit in executed_circuits:
+        assert cirq.is_measurement(circuit)
+        assert circuit.are_all_measurements_terminal()
+
+    # The executor always returns the target bitstring, so an estimate from
+    # one sample is the PEC norm up to a sign. The norm must come only from
+    # the CNOT gates of the GHZ circuit.
+    cnot = cirq.Circuit(cirq.CNOT(*cirq.LineQubit.range(2)))
+    cnot_norm = represent_operation_with_local_depolarizing_noise(
+        cnot, noise_level
+    ).norm
+    assert abs(cal.results.mitigated[0, 0]) == pytest.approx(
+        cnot_norm ** (num_qubits - 1)
+    )
+
+
 @pytest.mark.parametrize("circuit_type", SUPPORTED_PROGRAM_TYPES.keys())
 def test_ZNE_workflow_multi_platform(circuit_type):
     """Test the ZNE workflow runs with all possible frontends."""
