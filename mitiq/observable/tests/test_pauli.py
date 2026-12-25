@@ -8,6 +8,7 @@ from collections import Counter
 import cirq
 import numpy as np
 import pytest
+import qiskit
 
 from mitiq import MeasurementResult
 from mitiq.interface import mitiq_pyquil, mitiq_qiskit
@@ -126,6 +127,49 @@ def test_pauli_measure_in_circuit(support, circuit_type):
             assert set(measured) == set(expected)
         else:
             assert measured == expected
+
+
+@pytest.mark.parametrize("measured_qubit", range(4))
+def test_pauli_measure_in_qiskit_circuit_with_idle_qubits(measured_qubit):
+    """Qubits 1 and 3 have no gates but must keep their indices."""
+    circuit = qiskit.QuantumCircuit(4)
+    circuit.x(0)
+    circuit.id(2)
+    circuit.barrier()
+    original = circuit.copy()
+
+    pauli = PauliString(spec="Z", support=(measured_qubit,))
+    measured = pauli.measure_in(circuit)
+
+    expected = qiskit.QuantumCircuit(
+        qiskit.QuantumRegister(4, "q"), qiskit.ClassicalRegister(1, "m0")
+    )
+    expected.x(0)
+    expected.id(2)
+    expected.measure(measured_qubit, 0)
+    assert measured == expected
+    assert circuit == original
+
+
+@pytest.mark.parametrize("measured_qubit", range(3))
+def test_pauli_measure_in_qiskit_circuit_keeps_register_order(measured_qubit):
+    """Registers must not be sorted by name."""
+    circuit = qiskit.QuantumCircuit(
+        qiskit.QuantumRegister(1, "b"), qiskit.QuantumRegister(2, "a")
+    )
+    circuit.x(0)
+    circuit.h(2)
+
+    pauli = PauliString(spec="Z", support=(measured_qubit,))
+    measured = pauli.measure_in(circuit)
+
+    expected = qiskit.QuantumCircuit(
+        qiskit.QuantumRegister(3, "q"), qiskit.ClassicalRegister(1, "m0")
+    )
+    expected.x(0)
+    expected.h(2)
+    expected.measure(measured_qubit, 0)
+    assert measured == expected
 
 
 def test_pauli_measure_in_bad_qubits_error():

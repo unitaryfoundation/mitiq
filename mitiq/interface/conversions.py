@@ -251,8 +251,46 @@ def accept_any_qprogram_as_input(
     return accept_any_qprogram_function
 
 
+def _convert_with_idle_qubits(
+    circuit: QPROGRAM,
+) -> tuple[cirq.Circuit, str, frozenset[cirq.Qid]]:
+    """Converts to Mitiq, keeping the order of Qiskit qubits and those that
+    have no gates.
+
+    Cirq circuits only know the qubits they act on, so idle Qiskit qubits get
+    an identity gate. ``_convert_back`` removes these identities again.
+
+    Returns:
+        The Mitiq circuit, the input circuit type, and the idle qubits.
+    """
+    mitiq_circuit, input_type = convert_to_mitiq(circuit)
+    if input_type != "qiskit":
+        return mitiq_circuit, input_type, frozenset()
+
+    from mitiq.interface.mitiq_qiskit.conversions import _declared_qubits
+
+    qubits = _declared_qubits(circuit)
+    if qubits != sorted(qubits):
+        # Mitiq sorts qubits by name, which would reorder the registers.
+        line_qubits = cirq.LineQubit.range(len(qubits))
+        mitiq_circuit = mitiq_circuit.transform_qubits(
+            dict(zip(qubits, line_qubits))
+        )
+        qubits = [*line_qubits]
+
+    idle_qubits = frozenset(qubits) - mitiq_circuit.all_qubits()
+    if idle_qubits:
+        mitiq_circuit = mitiq_circuit + cirq.Circuit(
+            cirq.I.on_each(*sorted(idle_qubits))
+        )
+    return mitiq_circuit, input_type, idle_qubits
+
+
 def _convert_back(
-    modified: cirq.Circuit, original: cirq.Circuit, input_type: str
+    modified: cirq.Circuit,
+    original: cirq.Circuit,
+    input_type: str,
+    idle_qubits: frozenset[cirq.Qid],
 ) -> QPROGRAM:
     """Restore the input frontend and its quantum register layout."""
     if input_type == "openqasm":
@@ -260,7 +298,25 @@ def _convert_back(
 
         if isinstance(original, _OpenQasmCircuit):
             modified = _OpenQasmCircuit(modified, original.registers)
-    return convert_from_mitiq(modified, input_type)
+    converted = convert_from_mitiq(modified, input_type)
+    if idle_qubits:
+        from qiskit import QuantumCircuit
+
+        from mitiq.interface.mitiq_qiskit.conversions import (
+            _remove_identity_from_idle,
+        )
+
+        converted = cast(QuantumCircuit, converted)
+        # Conversion to Qiskit numbers the qubits in sorted order.
+        _remove_identity_from_idle(
+            converted,
+            {
+                converted.qubits[i]
+                for i, qubit in enumerate(sorted(modified.all_qubits()))
+                if qubit in idle_qubits
+            },
+        )
+    return converted
 
 
 def atomic_converter(
@@ -279,7 +335,9 @@ def atomic_converter(
         circuit: QPROGRAM, *args: Any, **kwargs: Any
     ) -> QPROGRAM:
         # Convert to Mitiq representation.
-        mitiq_circuit, input_circuit_type = convert_to_mitiq(circuit)
+        mitiq_circuit, input_circuit_type, idle_qubits = (
+            _convert_with_idle_qubits(circuit)
+        )
 
         # Modify the Cirq circuit.
         scaled_circuit = cirq_circuit_modifier(mitiq_circuit, *args, **kwargs)
@@ -289,7 +347,7 @@ def atomic_converter(
 
         # Base conversion back to input type.
         scaled_circuit = _convert_back(
-            scaled_circuit, mitiq_circuit, input_circuit_type
+            scaled_circuit, mitiq_circuit, input_circuit_type, idle_qubits
         )
 
         return scaled_circuit
@@ -308,7 +366,9 @@ def atomic_one_to_many_converter(
     def qprogram_modifier(
         circuit: QPROGRAM, *args: Any, **kwargs: Any
     ) -> Collection[QPROGRAM]:
-        mitiq_circuit, input_circuit_type = convert_to_mitiq(circuit)
+        mitiq_circuit, input_circuit_type, idle_qubits = (
+            _convert_with_idle_qubits(circuit)
+        )
 
         modified_circuits = cirq_circuit_modifier(
             mitiq_circuit, *args, **kwargs
@@ -318,7 +378,12 @@ def atomic_one_to_many_converter(
             return modified_circuits
 
         return [
-            _convert_back(modified_circuit, mitiq_circuit, input_circuit_type)
+            _convert_back(
+                modified_circuit,
+                mitiq_circuit,
+                input_circuit_type,
+                idle_qubits,
+            )
             for modified_circuit in modified_circuits
         ]
 
