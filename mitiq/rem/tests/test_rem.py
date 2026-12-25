@@ -163,6 +163,7 @@ def test_doc_is_preserved():
     ],
 )
 def test_mitigate_executor(p0, p1, atol):
+    np.random.seed(0)
     true_rem_value = -2.0
 
     noisy_executor = partial(noisy_readout_executor, p0=p0, p1=p1)
@@ -213,6 +214,7 @@ def test_rem_decorator():
 
 
 def test_rem_decorator_batched():
+    np.random.seed(0)
     circuits = [circ, 3 * circ]
     true_values = [-2.0, -2.0]
     num_qubits = len(qreg)
