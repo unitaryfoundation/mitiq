@@ -295,6 +295,18 @@ def from_qiskit(circuit: qiskit.QuantumCircuit) -> cirq.Circuit:
     return mitiq_circuit
 
 
+def _declared_qubits(circuit: qiskit.QuantumCircuit) -> list[cirq.Qid]:
+    """Returns the Cirq qubits that ``from_qiskit`` assigns to all qubits of
+    the circuit, including qubits without gates, in the order of the circuit.
+
+    Args:
+        circuit: Qiskit circuit to get the qubits of.
+    """
+    identities = circuit.copy_empty_like()
+    identities.id(identities.qubits)
+    return [op.qubits[0] for op in from_qiskit(identities).all_operations()]
+
+
 def from_qasm(qasm: QASMType) -> cirq.Circuit:
     """Returns a Mitiq circuit equivalent to the input QASM string.
 

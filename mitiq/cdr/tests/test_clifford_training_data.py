@@ -8,6 +8,7 @@
 import cirq
 import numpy as np
 import pytest
+import qiskit
 from cirq.circuits import Circuit
 
 from mitiq import SUPPORTED_PROGRAM_TYPES
@@ -62,6 +63,21 @@ def test_generate_training_circuits_any_qprogram(circuit_type):
         circuit, num_training_circuits=1, fraction_non_clifford=0.0
     )
     assert is_clifford(clifford_circuit)
+
+
+def test_generate_training_circuits_keeps_idle_qiskit_qubits():
+    circuit = qiskit.QuantumCircuit(3)
+    circuit.rz(0.3, 0)
+    circuit.sx(2)
+
+    training_circuits = generate_training_circuits(
+        circuit, num_training_circuits=2, fraction_non_clifford=0.0
+    )
+
+    expected = qiskit.QuantumCircuit(3)
+    expected.rz(0.0, 0)
+    expected.sx(2)
+    assert training_circuits == [expected, expected]
 
 
 @pytest.mark.parametrize("method", ("uniform", "gaussian"))
