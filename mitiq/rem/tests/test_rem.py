@@ -48,6 +48,22 @@ def noisy_readout_executor(
     )
 
 
+def exact_readout_executor(
+    circuit, p0: float, p1: float, shots: int = 10_000
+) -> MeasurementResult:
+    """Returns every bitstring as often as the readout errors predict it.
+
+    The result has no sampling noise, so the mitigation has to recover the
+    ideal expectation value.
+    """
+    flip = np.array([[1 - p0, p1], [p0, 1 - p1]])
+    state = circuit.final_state_vector(ignore_terminal_measurements=True)
+    noisy_probabilities = np.kron(flip, flip) @ np.abs(state) ** 2
+    counts = np.rint(shots * noisy_probabilities).astype(int)
+    bitstrings = np.repeat([[0, 0], [0, 1], [1, 0], [1, 1]], counts, axis=0)
+    return MeasurementResult(bitstrings, qubit_indices=(0, 1))
+
+
 npX = np.array([[0, 1], [1, 0]])
 """Defines the sigma_x Pauli matrix in SU(2) algebra as a (2,2) `np.array`."""
 
@@ -141,10 +157,27 @@ def test_doc_is_preserved():
 
 
 @pytest.mark.parametrize(
+    "p0, p1",
+    [(0, 0), (1, 1), (0.3, 0.1), (0.1, 0.3), (0.01, 0.01), (0.02, 0.04)],
+)
+def test_mitigate_executor(p0, p1):
+    noisy_executor = partial(exact_readout_executor, p0=p0, p1=p1)
+    base = raw_execute(circ, noisy_executor, observable)
+    assert np.isclose(base, -2.0 * (1 - 2 * p1))
+
+    mitigated_executor = mitigate_executor(
+        noisy_executor,
+        inverse_confusion_matrix=generate_inverse_confusion_matrix(
+            len(qreg), p0=p0, p1=p1
+        ),
+    )
+    rem_value = raw_execute(circ, mitigated_executor, observable)
+    assert np.isclose(rem_value, -2.0)
+
+
+@pytest.mark.parametrize(
     "p0, p1, atol",
     [
-        (0, 0, 0),
-        (1, 1, 0),
         (
             1,
             0,
@@ -155,14 +188,11 @@ def test_doc_is_preserved():
             1,
             0,
         ),  # undetectable: results in all 1s state, which is the desired state
-        (0.3, 0.1, 0),
-        (0.1, 0.3, 0),
-        (0.001, 0.001, 1e-3),
-        (0.02, 0.04, 0),
         (0.3, 0.7, 0),
     ],
 )
-def test_mitigate_executor(p0, p1, atol):
+def test_mitigate_executor_without_inverse(p0, p1, atol):
+    """The confusion matrix has no inverse when p0 + p1 = 1."""
     true_rem_value = -2.0
 
     noisy_executor = partial(noisy_readout_executor, p0=p0, p1=p1)
@@ -213,24 +243,24 @@ def test_rem_decorator():
 
 
 def test_rem_decorator_batched():
-    circuits = [circ, 3 * circ]
-    true_values = [-2.0, -2.0]
-    num_qubits = len(qreg)
+    # an even number of X gates gives the opposite result, so a wrong order
+    # of the batch is noticed too
+    circuits = [circ, 2 * circ]
     p0 = 0.2
     p1 = 0.1
     inverse_confusion_matrix = generate_inverse_confusion_matrix(
-        num_qubits, p0=p0, p1=p1
+        len(qreg), p0=p0, p1=p1
     )
 
     @rem_decorator(inverse_confusion_matrix=inverse_confusion_matrix)
     def noisy_readout_batched(circuits) -> list[MeasurementResult]:
-        return [noisy_readout_executor(c, p0=p0, p1=p1) for c in circuits]
+        return [exact_readout_executor(c, p0=p0, p1=p1) for c in circuits]
 
-    noisy_executor = partial(noisy_readout_executor, p0=p0, p1=p1)
+    noisy_executor = partial(exact_readout_executor, p0=p0, p1=p1)
     base_values = [
         raw_execute(c, noisy_executor, observable) for c in circuits
     ]
+    assert np.allclose(base_values, [-1.6, 1.2])
+
     rem_values = Executor(noisy_readout_batched).evaluate(circuits, observable)
-    for true_val, base, rem_val in zip(true_values, base_values, rem_values):
-        assert abs(true_val - rem_val) < abs(true_val - base)
-        assert np.isclose(true_val, rem_val, atol=0.05)
+    assert np.allclose(rem_values, [-2.0, 2.0])
