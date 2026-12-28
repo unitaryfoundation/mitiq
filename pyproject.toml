@@ -44,7 +44,7 @@ pennylane = [
     "ply==3.11",
 ]
 pyquil = [
-    "pyquil>=4.17,<4.24",
+    "pyquil>=4.17,<4.25",
     "qbraid>=0.10,<0.14",
 ]
 qibo = [
