@@ -75,7 +75,7 @@ wheels = [
 
 [[package]]
 name = "amazon-braket-sdk"
-version = "1.128.2"
+version = "1.129.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "amazon-braket-default-simulator" },
@@ -92,9 +92,9 @@ dependencies = [
     { name = "oqpy" },
     { name = "sympy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c9/43/e7eca328a7cb086ac93665bdcc39794d25337d0650e09c611754bed3fd89/amazon_braket_sdk-1.128.2.tar.gz", hash = "sha256:2d08ea15c83498e5949e08abe3027e66b0ecf6fd687590934e0a51ef2fe42101", size = 287084, upload-time = "2026-11-23T17:21:28.55Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ae/25/efd3d134c97f4d810bc48fdaafd1c13d3638a14198ad499bd597fc5bd58f/amazon_braket_sdk-1.129.0.tar.gz", hash = "sha256:2c26cf3741b02a48025f549bb49ec6e64e95360e32759ed84131bd4979348595", size = 287641, upload-time = "2026-12-23T16:22:58.209Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/a0/cf8ef880b6f12ab0d01f03da521b7d942b43cd5f036ef5c46063828da84d/amazon_braket_sdk-1.128.2-py3-none-any.whl", hash = "sha256:9cc36f5578989b6ad3283f45fe61502302f22873b5330b1d160478ee2a73c342", size = 406082, upload-time = "2026-11-23T17:21:27.04Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/05/208fc59ca41bc97c0ca3fcdff217a6ea8d60fa6e311cdf93b2ce90a67d1e/amazon_braket_sdk-1.129.0-py3-none-any.whl", hash = "sha256:e6d83d88eef5f305ae6d7b01885c2032922fbac5c368d226547445a905237828", size = 406569, upload-time = "2026-12-23T16:22:56.557Z" },
 ]
 
 [[package]]
@@ -1865,7 +1865,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "amazon-braket-sdk", marker = "extra == 'braket'", specifier = ">=1.97,<1.129" },
+    { name = "amazon-braket-sdk", marker = "extra == 'braket'", specifier = ">=1.97,<1.130" },
     { name = "cirq-core", specifier = ">=1.6.0,<1.7.0" },
     { name = "cirq-ionq", marker = "extra == 'braket'", specifier = ">=1.6.0,<1.7.0" },
     { name = "llvmlite", marker = "extra == 'braket'", specifier = "==0.46.0" },
