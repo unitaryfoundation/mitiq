@@ -1877,7 +1877,7 @@ requires-dist = [
     { name = "pennylane-qiskit", marker = "extra == 'pennylane'", specifier = "~=0.43.0" },
     { name = "ply", marker = "extra == 'pennylane'", specifier = "==3.11" },
     { name = "ply", marker = "extra == 'qiskit'", specifier = "==3.11" },
-    { name = "pyquil", marker = "extra == 'pyquil'", specifier = ">=4.17,<4.24" },
+    { name = "pyquil", marker = "extra == 'pyquil'", specifier = ">=4.17,<4.25" },
     { name = "qbraid", marker = "extra == 'pyquil'", specifier = ">=0.10,<0.14" },
     { name = "qermit", marker = "extra == 'benchmarking'" },
     { name = "qibo", marker = "extra == 'qibo'", specifier = ">=0.2.16,<0.4.0" },
@@ -2861,7 +2861,7 @@ wheels = [
 
 [[package]]
 name = "pyquil"
-version = "4.23.0"
+version = "4.24.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deprecated" },
@@ -2875,9 +2875,9 @@ dependencies = [
     { name = "scipy" },
     { name = "types-deprecated" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f6/2e/e7d3c7d18c7ff940d260c0ae9a912b76089c827608e8e8be0a20193fe05e/pyquil-4.23.0.tar.gz", hash = "sha256:edb820c623ece9c6a6728bf7b2784b1f21a86ef1bd9067091e53bf77300d8911", size = 274332, upload-time = "2026-10-30T17:05:37.707Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/2a/b7e20dc8e4eabc3beba0320bbdea80835ed68047fe4ffbd0f0e64f6895f7/pyquil-4.24.0.tar.gz", hash = "sha256:1adf7b7e0fe6ee343fa7894a25c816217c486668ae0f83bff20844a81578d2da", size = 280988, upload-time = "2026-12-23T10:02:05.388Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/21/ec/5e890cd42a9809d1ec1da90070a9cbbb3331f774c21573a11ffaf7175d7a/pyquil-4.23.0-py3-none-any.whl", hash = "sha256:cd7ef5ecf50c552bfed05fae8e03cc620383ed34609aad2b702f2822a32342f0", size = 319068, upload-time = "2026-10-30T17:05:35.674Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/ba/7e60f383a8751336b6abed984f93edfa9071c1d0ce862109040dd7916f4b/pyquil-4.24.0-py3-none-any.whl", hash = "sha256:9014fbb7cb9a33846b4211da66bbebd2e15a2ee01cc0849b6ad0211efe0b4a77", size = 325982, upload-time = "2026-12-23T10:02:03.972Z" },
 ]
 
 [[package]]
@@ -3423,16 +3423,16 @@ wheels = [
 
 [[package]]
 name = "rigetti-quax"
-version = "0.7.9"
+version = "0.7.15"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deprecated" },
     { name = "jax", version = "0.10.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "jax", version = "0.11.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f2/dd/adc1fe85598287ed798b9807f916bd51538fd1f628a866f7cdf769ccfd82/rigetti_quax-0.7.9.tar.gz", hash = "sha256:f4df6362846b71bdf6efbd6b66006160f13ba324d16c0789a4f83631d638ddec", size = 112150, upload-time = "2026-10-20T16:34:33.844Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/6a/d3f0ff18a3d03b131054d9c8f182595daa97fde3344d536bca31acdd1e42/rigetti_quax-0.7.15.tar.gz", hash = "sha256:eb0f1c029d7fbfaf4d6e313d1c8f56885f61945a3fa928e35da10585e8aeece0", size = 143997, upload-time = "2026-12-21T23:36:54.83Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d6/02/4cb224e0909c79285571cf89ce57fa01215998124db7e0f8d737fef518a8/rigetti_quax-0.7.9-py3-none-any.whl", hash = "sha256:7ba2277550ee0fb4d3aca14613aea4ad2f8c79bd4fb2c05d1fa7d9423dcb8068", size = 134612, upload-time = "2026-10-20T16:34:35.135Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/7c/6e8f9e449a9cb0f42c0040cea9c7689939ea5abbe5949e2f46cb2af22a63/rigetti_quax-0.7.15-py3-none-any.whl", hash = "sha256:c26f7f368a104d775ea1d993af555e9d80eec817161c5d8e3a86869faad74a72", size = 171851, upload-time = "2026-12-21T23:36:55.665Z" },
 ]
 
 [[package]]
