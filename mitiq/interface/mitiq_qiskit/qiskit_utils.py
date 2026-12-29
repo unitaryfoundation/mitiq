@@ -206,9 +206,11 @@ def sample_bitstrings(
             density matrix simulator is used with ``optimization_level=0``.
         shots: The number of measurements.
         measure_all: If True, measurement gates are applied to all qubits.
-        qubit_indices: Labels for Qiskit count strings from left to right.
-            If omitted and each classical bit measures a distinct qubit
-            once, the columns are returned in increasing qubit order.
+        qubit_indices: Labels for the circuit's classical bits from most
+            significant to least significant (left to right in Qiskit counts,
+            ignoring register spaces). If omitted and each classical bit
+            measures a distinct qubit once, the columns are returned in
+            increasing qubit order.
 
     Returns:
         The measured bitstrings casted as a Mitiq :class:`.MeasurementResult`
@@ -239,7 +241,7 @@ def sample_bitstrings(
         )
 
     counts = job.result().get_counts(circuit)
-    clbits = None
+    clbits: list[int] | range = range(circuit.num_clbits - 1, -1, -1)
     if qubit_indices is None:
         wiring = _measurement_order(circuit)
         by_clbit = {
@@ -250,17 +252,23 @@ def sample_bitstrings(
         if len(wiring) == circuit.num_clbits == len(set(by_clbit.values())):
             clbits = sorted(by_clbit, key=by_clbit.__getitem__)
             qubit_indices = tuple(by_clbit[c] for c in clbits)
-            # Formatted count strings can omit unregistered classical bits.
-            if not isinstance(counts, Counts):
-                counts = Counts(counts)
-            counts = counts.int_outcomes()
+
+    # Integer outcomes ignore register spaces and keep unregistered bits.
+    if not isinstance(counts, Counts):
+        counts = Counts(counts)
+    # Plain formatted strings cannot recover bits omitted by unregistered bits.
+    if counts.int_raw is None:
+        for key in counts:
+            width = len("".join(key.split()))
+            if width != circuit.num_clbits:
+                raise ValueError(
+                    f"Count key {key!r} has {width} classical bit(s), "
+                    f"expected {circuit.num_clbits}."
+                )
 
     bitstrings = []
-    for key, val in counts.items():
-        if clbits is None:
-            bitstring = [int(c) for c in key]
-        else:
-            bitstring = [(key >> c) & 1 for c in clbits]
+    for key, val in counts.int_outcomes().items():
+        bitstring = [(key >> c) & 1 for c in clbits]
         for _ in range(val):
             bitstrings.append(bitstring)
     return MeasurementResult(
