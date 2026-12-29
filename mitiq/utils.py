@@ -230,13 +230,12 @@ def _circuit_to_choi(circuit: Circuit) -> npt.NDArray[np.complex64]:
     Returns:
         The density matrix of the Choi state associated to the input circuit.
     """
-    simulator = DensityMatrixSimulator()
-    num_qubits = len(circuit.all_qubits())
-    # Copy and remove all operations
-    full_circ = deepcopy(circuit)[0:0]
-    full_circ += _max_ent_state_circuit(2 * num_qubits)
-    full_circ += circuit
-    return simulator.simulate(full_circ).final_density_matrix
+    qubits = sorted(circuit.all_qubits())
+    full_circ = _max_ent_state_circuit(2 * len(qubits))
+    # Apply the channel to the first register, leaving the reference untouched.
+    qubit_map = dict(zip(qubits, LineQubit.range(len(qubits))))
+    full_circ += circuit.transform_qubits(lambda q: qubit_map[q])
+    return DensityMatrixSimulator().simulate(full_circ).final_density_matrix
 
 
 def _operation_to_choi(

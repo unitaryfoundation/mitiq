@@ -5,17 +5,25 @@
 
 """Tests related to the functions contained in `mitiq.pec.channels`."""
 
+from types import ModuleType
+
 import numpy as np
 from cirq import (
+    CNOT,
     AmplitudeDampingChannel,
     Circuit,
     LineQubit,
+    NamedQubit,
+    Qid,
     Y,
     depolarize,
     kraus,
+    unitary,
 )
-from pytest import raises
+from pytest import mark, raises
 
+from mitiq import utils
+from mitiq.pec import channels
 from mitiq.pec.channels import (
     _circuit_to_choi,
     _max_ent_state_circuit,
@@ -89,6 +97,35 @@ def test_circuit_to_choi():
     assert np.allclose(
         _operation_to_choi(noisy_sequence),
         _circuit_to_choi(Circuit(noisy_sequence)),
+    )
+
+
+@mark.parametrize("module", [channels, utils])
+@mark.parametrize("qubit", [*LineQubit.range(3), NamedQubit("test")])
+def test_choi_amplitude_damping_on_relabeled_qubit(
+    module: ModuleType, qubit: Qid
+) -> None:
+    damping = AmplitudeDampingChannel(0.4)
+    expected = kraus_to_choi(kraus(damping))
+    actual = module._circuit_to_choi(Circuit(damping(qubit)))
+    np.testing.assert_allclose(actual, expected, atol=1e-7)
+
+
+@mark.parametrize("module", [channels, utils])
+@mark.parametrize(
+    "qubits",
+    [(LineQubit(2), LineQubit(5)), (NamedQubit("a"), NamedQubit("b"))],
+)
+def test_choi_uses_sorted_qubit_order(
+    module: ModuleType, qubits: tuple[Qid, Qid]
+) -> None:
+    a, b = qubits
+    damping = AmplitudeDampingChannel(0.4)
+    # The second qubit appears first in the circuit.
+    circuit = Circuit(damping(b), CNOT(a, b))
+    operators = [unitary(CNOT) @ np.kron(np.eye(2), k) for k in kraus(damping)]
+    np.testing.assert_allclose(
+        module._circuit_to_choi(circuit), kraus_to_choi(operators), atol=1e-7
     )
 
 

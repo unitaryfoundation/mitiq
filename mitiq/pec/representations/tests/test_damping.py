@@ -59,17 +59,10 @@ def test_amplitude_damping_representation_with_choi(
     )
     choi_components = []
     for coeff, noisy_op in op_rep.basis_expansion:
-        implementable_circ = noisy_op.circuit
-        # Frontend round trips may rename the qubit (e.g. to a
-        # NamedQubit), while _operation_to_choi assumes LineQubit(0).
-        (current_qubit,) = implementable_circ.all_qubits()
-        implementable_circ = implementable_circ.transform_qubits(
-            {current_qubit: q}
-        )
-        depolarizing_op = AmplitudeDampingChannel(noise).on(q)
-        # Apply noise after each sequence.
-        # NOTE: noise is not applied after each operation.
-        implementable_circ.append(depolarizing_op)
+        # Apply noise once, on the qubit returned by the frontend.
+        (current_qubit,) = noisy_op.circuit.all_qubits()
+        damping = AmplitudeDampingChannel(noise).on(current_qubit)
+        implementable_circ = noisy_op.circuit + damping
         sequence_choi = _operation_to_choi(implementable_circ)
         choi_components.append(coeff * sequence_choi)
 
