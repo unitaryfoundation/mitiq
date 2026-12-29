@@ -7,7 +7,7 @@
 
 import numpy as np
 import pytest
-from qiskit import QuantumCircuit
+from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
 from qiskit.circuit import Clbit
 from qiskit_aer import AerSimulator
 from qiskit_aer.noise import NoiseModel, pauli_error
@@ -190,6 +190,155 @@ def test_sample_bitstrings_with_unregistered_clbit():
 
     result = sample_bitstrings(circuit, backend=AerSimulator(), shots=1)
     assert result == MeasurementResult(["10"])
+
+
+@pytest.mark.parametrize("excited_qubit, expected", [(0, "01"), (1, "10")])
+def test_sample_bitstrings_with_unregistered_clbit_and_labels(
+    excited_qubit, expected
+):
+    circuit = QuantumCircuit(2, 1)
+    circuit.add_bits([Clbit()])
+    circuit.x(excited_qubit)
+    circuit.measure([0, 1], [0, 1])
+
+    result = sample_bitstrings(
+        circuit, backend=AerSimulator(), shots=1, qubit_indices=(1, 0)
+    )
+    assert result == MeasurementResult([expected], qubit_indices=(1, 0))
+
+
+@pytest.mark.parametrize("labels", [None, (1, 0)])
+def test_sample_bitstrings_rejects_truncated_plain_dict_counts(labels):
+    """A plain dict from formatted counts loses bits when a Clbit is
+    unregistered and must not be silently zero-padded."""
+
+    class PlainDictBackend:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def run(self, circ, shots=1024):
+            res = self._inner.run(circ, shots=shots).result()
+
+            class Job:
+                def result(self):
+                    class Res:
+                        def get_counts(self, c=None):
+                            return dict(res.get_counts(c))
+
+                    return Res()
+
+            return Job()
+
+    circuit = QuantumCircuit(2, 1)
+    circuit.add_bits([Clbit()])
+    circuit.x(0)
+    circuit.measure([0, 1], [0, 1])
+
+    with pytest.raises(ValueError, match="classical bit"):
+        sample_bitstrings(
+            circuit,
+            backend=PlainDictBackend(AerSimulator()),
+            shots=2,
+            qubit_indices=labels,
+        )
+
+
+@pytest.mark.parametrize("raw_counts", [{"0 1": 2}, {"0x1": 2}, {1: 2}])
+def test_sample_bitstrings_plain_dict_valid_formats(raw_counts):
+    class DictBackend:
+        def run(self, circ, shots=1024):
+            class Job:
+                def result(self):
+                    class Res:
+                        def get_counts(self, c=None):
+                            return dict(raw_counts)
+
+                    return Res()
+
+            return Job()
+
+    circuit = QuantumCircuit(
+        QuantumRegister(2, "q"),
+        ClassicalRegister(1, "a"),
+        ClassicalRegister(1, "b"),
+    )
+    circuit.x(0)
+    circuit.measure([0, 1], [0, 1])
+
+    result = sample_bitstrings(
+        circuit, backend=DictBackend(), shots=2, qubit_indices=(1, 0)
+    )
+    assert result == MeasurementResult(["01", "01"], qubit_indices=(1, 0))
+
+
+@pytest.mark.parametrize("labels, expected", [(None, "10"), ((1, 0), "01")])
+@pytest.mark.parametrize("use_noise_model", [False, True])
+def test_sample_bitstrings_multiple_classical_registers(
+    labels, expected, use_noise_model
+):
+    circuit = QuantumCircuit(
+        QuantumRegister(2, "q"),
+        ClassicalRegister(1, "a"),
+        ClassicalRegister(1, "b"),
+    )
+    circuit.x(0)
+    circuit.measure([0, 1], [0, 1])
+
+    if use_noise_model:
+        result = sample_bitstrings(
+            circuit,
+            noise_model=initialized_depolarizing_noise(0),
+            shots=1,
+            qubit_indices=labels,
+        )
+    else:
+        result = sample_bitstrings(
+            circuit,
+            backend=AerSimulator(),
+            shots=1,
+            qubit_indices=labels,
+        )
+    assert result == MeasurementResult([expected], qubit_indices=labels)
+
+
+def test_sample_bitstrings_multiple_registers_with_unused_clbit():
+    circuit = QuantumCircuit(
+        QuantumRegister(2, "q"),
+        ClassicalRegister(2, "a"),
+        ClassicalRegister(1, "b"),
+    )
+    circuit.x(0)
+    circuit.measure(0, 0)
+    circuit.measure(1, 2)
+
+    result = sample_bitstrings(circuit, backend=AerSimulator(), shots=1)
+    assert result == MeasurementResult(["001"])
+
+
+def test_sample_bitstrings_measure_all_with_existing_classical_register():
+    circuit = QuantumCircuit(2, 1)
+    circuit.x(0)
+    circuit.measure(0, 0)
+
+    result = sample_bitstrings(
+        circuit, backend=AerSimulator(), shots=1, measure_all=True
+    )
+    assert result == MeasurementResult(["011"])
+
+
+def test_sample_bitstrings_repeated_measurement_across_registers():
+    circuit = QuantumCircuit(
+        QuantumRegister(1, "q"),
+        ClassicalRegister(1, "mid"),
+        ClassicalRegister(1, "final"),
+    )
+    circuit.x(0)
+    circuit.measure(0, 0)
+    circuit.x(0)
+    circuit.measure(0, 1)
+
+    result = sample_bitstrings(circuit, backend=AerSimulator(), shots=1)
+    assert result == MeasurementResult(["01"])
 
 
 def test_sample_bitstrings_with_measure_all():
