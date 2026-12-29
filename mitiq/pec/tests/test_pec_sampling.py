@@ -153,6 +153,62 @@ def test_qubit_independent_representation_cirq():
         assert norm == 1.0
 
 
+@pytest.mark.parametrize("gate", [cirq.CNOT, cirq.CZ])
+def test_qubit_independent_reversed_operands(gate: Gate) -> None:
+    a, b, target, control = LineQubit.range(4)
+    ideal = Circuit(gate(a, b))
+    rep = OperationRepresentation(
+        ideal,
+        [NoisyOperation(ideal), NoisyOperation(ideal + cirq.X(a))],
+        [1.5, -0.5],
+        is_qubit_dependent=False,
+    )
+    requested = Circuit(gate(control, target))
+
+    # Seed 4 selects the negative term with X on the first operand.
+    samples, signs, norm = sample_circuit(requested, [rep], random_state=4)
+    assert norm == 2.0
+    assert signs == [-1]
+    assert samples == [requested + cirq.X(control)]
+
+
+def test_qubit_independent_sequence_preserves_qubit_roles() -> None:
+    a, b, c = LineQubit.range(3)
+    x, y, z = NamedQubit.range(3, prefix="q")
+    ideal = Circuit(cirq.CNOT(b, a), cirq.CNOT(a, c))
+    rep = OperationRepresentation(
+        ideal,
+        [NoisyOperation(ideal + cirq.Z(a))],
+        [1.0],
+        is_qubit_dependent=False,
+    )
+    requested = Circuit(cirq.CNOT(z, y), cirq.CNOT(y, x))
+    samples, _, _ = sample_sequence(requested, [rep])
+    assert samples == [requested + cirq.Z(y)]
+
+
+def test_qubit_dependent_reversed_cnot_does_not_match() -> None:
+    a, b = LineQubit.range(2)
+    rep = OperationRepresentation(
+        cnotcirq, [NoisyOperation(cnotcirq + cirq.X(a))], [1.0]
+    )
+    requested = Circuit(cirq.CNOT(b, a))
+    with pytest.warns(UserWarning, match="No representation found"):
+        assert sample_sequence(requested, [rep]) == ([requested], [1], 1.0)
+
+
+def test_qubit_independent_reordered_parallel_operations() -> None:
+    a, b, x, y = LineQubit.range(4)
+    rep = OperationRepresentation(
+        Circuit(cirq.X(a), cirq.Y(b)),
+        [NoisyOperation(Circuit(cirq.CNOT(a, b)))],
+        [1.0],
+        is_qubit_dependent=False,
+    )
+    samples, _, _ = sample_sequence(Circuit(cirq.Y(y), cirq.X(x)), [rep])
+    assert samples == [Circuit(cirq.CNOT(x, y))]
+
+
 def test_qubit_independent_representation_qiskit():
     """Test that an OperationRepresentation defined for some qubits can
     (optionally) be used to mitigate gates acting on different qubits."""

@@ -23,6 +23,38 @@ from mitiq.pec.types import OperationRepresentation
 from mitiq.utils import _equal
 
 
+def _ordered_qubits(circuit: cirq.Circuit) -> list[cirq.Qid]:
+    """Lists distinct qubits in order of first use, including operand order."""
+    return list(
+        dict.fromkeys(q for op in circuit.all_operations() for q in op.qubits)
+    )
+
+
+def _match_qubits(
+    source: cirq.Circuit, target: cirq.Circuit
+) -> dict[cirq.Qid, cirq.Qid] | None:
+    """Returns a relabeling that matches the two ideal circuits, if found."""
+    if len(source.all_qubits()) != len(target.all_qubits()):
+        return None
+
+    src, dst = _ordered_qubits(source), _ordered_qubits(target)
+    qubit_map = dict(zip(src, dst))
+    if _equal(
+        source.transform_qubits(qubit_map), target, require_qubit_equality=True
+    ):
+        return qubit_map
+
+    # Parallel operations in a moment can be listed in different orders.
+    sorted_map = dict(zip(sorted(src), sorted(dst)))
+    if sorted_map != qubit_map and _equal(
+        source.transform_qubits(sorted_map),
+        target,
+        require_qubit_equality=True,
+    ):
+        return sorted_map
+    return None
+
+
 def sample_sequence(
     ideal_operation: QPROGRAM,
     representations: Sequence[OperationRepresentation],
@@ -47,8 +79,8 @@ def sample_sequence(
         ideal_operation: The ideal operation from which an implementable
             sequence is sampled.
         representations: A list of representations of ideal operations in a
-            noisy basis. If no representation is found for `ideal_operation`,
-            a ValueError is raised.
+            noisy basis. Qubit-independent representations map operands
+            in order of first use.
         random_state: Seed for sampling.
         num_samples: The number of samples.
 
@@ -58,21 +90,24 @@ def sample_sequence(
         ``signs`` are the signs associated to the sampled ``sequences`` and
         ``norm`` is the one-norm of the quasi-probability distribution.
 
-    Raises:
-        ValueError: If no representation is found for `ideal_operation`.
+    Warns:
+        UserWarning: If no representation is found, returns the input
+            operation with positive sign and unit norm.
     """
     # Grab the representation for the given ideal operation.
     ideal, native_type = convert_to_mitiq(ideal_operation)
-    operation_representation = None
+    qubit_map = None
     for representation in representations:
-        if _equal(
-            representation.ideal,
-            ideal,
-            require_qubit_equality=representation.is_qubit_dependent,
-        ):
-            operation_representation = representation
-            break
-    if operation_representation is None:
+        if representation.is_qubit_dependent:
+            if _equal(
+                representation.ideal, ideal, require_qubit_equality=True
+            ):
+                break
+        else:
+            qubit_map = _match_qubits(representation.ideal, ideal)
+            if qubit_map is not None:
+                break
+    else:
         warnings.warn(
             UserWarning(f"No representation found for \n\n{ideal_operation}.")
         )
@@ -82,21 +117,13 @@ def sample_sequence(
             1.0,
         )
 
-    # Qubit mapping is necessary for qubit-independent operation reps
-    qubit_map = dict(
-        zip(
-            sorted(operation_representation.ideal.all_qubits()),
-            sorted(ideal.all_qubits()),
-        )
-    )
-
     # Sample from this representation.
-    norm = operation_representation.norm
+    norm = representation.norm
     sequences = []
     signs = []
     for _ in range(num_samples):
-        noisy_op, sign, _ = operation_representation.sample(random_state)
-        if operation_representation.is_qubit_dependent:
+        noisy_op, sign, _ = representation.sample(random_state)
+        if qubit_map is None:
             native_circ = noisy_op.native_circuit
         else:
             cirq_circ = noisy_op.circuit
