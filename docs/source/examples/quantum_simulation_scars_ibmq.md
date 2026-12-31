@@ -433,7 +433,7 @@ where the slope $b_1$ and its standard error can be calculated as
 \begin{equation}
     SE(b_1)^2 = \frac{\sigma^2}{\sum_{i=1}^n(x_i - \bar{x})^2},
 \end{equation}
-and where $\sigma^2$ is the variance of the residual errors $\epsilon_i = y_i - b_0 - b_1 x_i$ , one can estimate this variance by calculating the residual standard error (RSE)
+where $\sigma^2$ is the common variance of the errors. With residuals $\epsilon_i = y_i - b_0 - b_1 x_i$, we estimate $\sigma$ using the residual standard error (RSE)
 \begin{equation}
     RSE = \sqrt{\frac{RSS}{n - 2}},
 \end{equation}
@@ -471,9 +471,7 @@ def LinearFit(xvals: list, yvals: list) -> list:
     # Estimate the standard deviation 
     e_i = yvals - b0 - b1*xvals
     RSS = np.sum(e_i*e_i)
-    RSE = np.sqrt(RSS/(len(e_i) - 2))
-    
-    ystd = np.sqrt(RSE)
+    ystd = np.sqrt(RSS/(len(e_i) - 2))
 
     se_b0 = ystd*np.sqrt(1/len(xvals) + np.mean(xvals)**2/b1_den)
     se_b1 = ystd/np.sqrt(b1_den)
