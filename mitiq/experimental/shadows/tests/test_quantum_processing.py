@@ -5,6 +5,8 @@
 
 """Unit tests for quantum processing functions for classical shadows."""
 
+import copy
+import pickle
 from collections.abc import Callable
 
 import cirq
@@ -162,3 +164,30 @@ def test_random_pauli_measurement_output_types(
     )
     assert isinstance(shadow_outcomes[0], str)
     assert isinstance(pauli_strings[0], str)
+
+
+def test_random_pauli_measurement_preserves_measured_qubits():
+    """random_pauli_measurement returns a 2-tuple preserving qubit order."""
+    q1, q2 = cirq.LineQubit(1), cirq.LineQubit(2)
+    circuit = cirq.Circuit(cirq.X(q1), cirq.I(q2))
+
+    default_outcomes = random_pauli_measurement(
+        circuit, num_measurements=4, executor=cirq_executor
+    )
+    assert isinstance(default_outcomes, tuple)
+    assert len(default_outcomes) == 2
+    assert default_outcomes.qubits == (q1, q2)
+    bitstrings, pauli_strings = default_outcomes
+    assert default_outcomes == (bitstrings, pauli_strings)
+
+    reordered_outcomes = random_pauli_measurement(
+        circuit, num_measurements=4, executor=cirq_executor, qubits=[q2, q1]
+    )
+    assert reordered_outcomes.qubits == (q2, q1)
+
+    copied = copy.copy(reordered_outcomes)
+    deepcopied = copy.deepcopy(reordered_outcomes)
+    unpickled = pickle.loads(pickle.dumps(reordered_outcomes))
+    for clone in (copied, deepcopied, unpickled):
+        assert clone == reordered_outcomes
+        assert clone.qubits == (q2, q1)

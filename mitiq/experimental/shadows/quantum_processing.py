@@ -11,6 +11,7 @@ import cirq
 import numpy as np
 
 from mitiq import MeasurementResult
+from mitiq.experimental.shadows.shadows_utils import _ShadowOutcomes
 
 
 def sample_random_pauli_bases(num_qubits: int, num_strings: int) -> list[str]:
@@ -76,7 +77,7 @@ def random_pauli_measurement(
     circuit: cirq.Circuit,
     num_measurements: int,
     executor: Callable[[cirq.Circuit], MeasurementResult],
-    qubits: list[cirq.Qid] | None = None,
+    qubits: Sequence[cirq.Qid] | None = None,
 ) -> tuple[list[str], list[str]]:
     r"""This function performs random Pauli measurements on a given circuit and
     returns the outcomes. These outcomes are represented as a tuple of two
@@ -102,15 +103,17 @@ def random_pauli_measurement(
         sequences of Pauli-measurement performed on each qubit (e.g. "XZZYY").
     """
 
-    qubits = sorted(list(circuit.all_qubits())) if qubits is None else qubits
-    num_qubits = len(qubits)
+    measured_qubits = (
+        sorted(circuit.all_qubits()) if qubits is None else list(qubits)
+    )
+    num_qubits = len(measured_qubits)
     pauli_strings = sample_random_pauli_bases(num_qubits, num_measurements)
 
     # Rotate and attach measurement gates to the circuit
     rotated_circuits = get_rotated_circuits(
         circuit=circuit,
         pauli_strings=pauli_strings,
-        qubits=qubits,
+        qubits=measured_qubits,
     )
 
     results = [
@@ -127,4 +130,6 @@ def random_pauli_measurement(
             )
         shadow_outcomes.append(bitstring)
 
-    return shadow_outcomes, pauli_strings
+    return _ShadowOutcomes(
+        shadow_outcomes, pauli_strings, qubits=measured_qubits
+    )

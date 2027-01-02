@@ -4,7 +4,7 @@
 # LICENSE file in the root directory of this source tree.
 """Classical shadow estimation for quantum circuits."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import cirq
@@ -27,7 +27,7 @@ def pauli_twirling_calibrate(
     k_calibration: int = 1,
     locality: int | None = None,
     zero_state_shadow_outcomes: tuple[list[str], list[str]] | None = None,
-    qubits: list[cirq.Qid] | None = None,
+    qubits: Sequence[cirq.Qid] | None = None,
     executor: Callable[[cirq.Circuit], MeasurementResult] | None = None,
     num_total_measurements_calibration: int | None = 20000,
 ) -> dict[str, complex]:
@@ -105,7 +105,7 @@ def shadow_quantum_processing(
     executor: Callable[[cirq.Circuit], MeasurementResult],
     num_total_measurements_shadow: int,
     random_seed: int | None = None,
-    qubits: list[cirq.Qid] | None = None,
+    qubits: Sequence[cirq.Qid] | None = None,
 ) -> tuple[list[str], list[str]]:
     r"""This function returns the bitstrings and Pauli strings corresponding to
     the executor measurement outcomes for a given circuit, rotated by unitaries
@@ -149,6 +149,7 @@ def classical_post_processing(
     observables: list[mitiq.PauliString] | None = None,
     k_shadows: int | None = None,
     state_reconstruction: bool = False,
+    qubits: Sequence[cirq.Qid | int] | None = None,
 ) -> Mapping[str, float | npt.NDArray[Any]]:
     r"""
     Executes a circuit with classical shadows. This function can be used for
@@ -164,6 +165,11 @@ def classical_post_processing(
             estimation of expectation values.
         state_reconstruction: Whether to reconstruct the state or estimate
             the expectation value of the observables.
+        qubits: Optional ordered sequence of qubits (``cirq.Qid`` or ``int``)
+            corresponding to the bitstring positions of ``shadow_outcomes``.
+            Used when estimating ``observables``. If ``None``, uses the qubit
+            ordering recorded by :func:`shadow_quantum_processing` when
+            available, or defaults to ``0, ..., n - 1``.
 
     Returns:
         A dictionary with one of two forms depending on the arguments:
@@ -189,6 +195,7 @@ def classical_post_processing(
                 obs,
                 num_batches=k_shadows,
                 fidelities=calibration_results,
+                qubits=qubits,
             )
             output[str(obs)] = expectation_values
     return output
