@@ -376,7 +376,9 @@ for j, c in enumerate(folded_circuits):
     print(f"Number of gates of folded circuit {j} scaled by: {len(c) / len(test_circuit):.3f}")
 ```
 
-We can use calculate the expectation values predicted from these folded gates for each scaling factor and use various fitting factories to determine the ZNE expectation value.
+We use the same measurements for all three extrapolation methods.
+For the exponential fit, we assume that the state approaches the maximally mixed state as the noise increases.
+Each Pauli $Z_i$ has zero expectation in this state, so we set the asymptote of the staggered magnetization per site to zero.
 
 ```{code-cell} ipython3
 NO_NOISE = False
@@ -389,7 +391,7 @@ std_vals = [np.std(kk) for kk in sz_vals]
 ```
 
 ```{code-cell} ipython3
-zero_noise_value = zne.ExpFactory.extrapolate(scale_factors, exp_vals, asymptote=0.5)
+zero_noise_value = zne.ExpFactory.extrapolate(scale_factors, exp_vals, asymptote=0.0)
 print(f"Extrapolated zero-noise value (exponential factory): {zero_noise_value:.3f}")
 ```
 
@@ -411,7 +413,9 @@ t2 = time.time()
 print(f"No noise result {unmitigated:.3f}")
 ```
 
-These results suggest that for this particular choice of scaling factors (and this particular noisy simulation), the linear extrapolation scheme as well as the Richardson extrapolation scheme are closest to the no-noise result. In the following, we will chose the linear extrapolation scheme and peform perform the earlier quantum simulation once more with the scaling factors [1., 1.25, 1.5].
+Compare the three estimates with the noiseless result for this run.
+Which estimate is closest can vary with the random folds and the sampled outcomes.
+We use linear extrapolation below to illustrate how to estimate the standard error of the intercept.
 
 +++
 
