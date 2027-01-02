@@ -9,6 +9,7 @@
 """Classical post-processing process of classical shadows."""
 
 from collections import defaultdict
+from collections.abc import Sequence
 from functools import reduce
 from itertools import compress
 from operator import mul
@@ -21,6 +22,7 @@ import numpy.typing as npt
 
 import mitiq
 from mitiq.experimental.shadows.shadows_utils import (
+    _ShadowOutcomes,
     batch_calibration_data,
     create_string,
     valid_bitstrings,
@@ -232,50 +234,156 @@ def shadow_state_reconstruction(
     )
 
 
+def _is_qubit_index(qubit: cirq.Qid | int) -> bool:
+    return isinstance(qubit, cirq.LineQubit) or (
+        isinstance(qubit, (int, np.integer))
+        and not isinstance(qubit, (bool, np.bool_))
+    )
+
+
+def _resolve_pauli_qubit_positions(
+    pauli: mitiq.PauliString,
+    num_qubits: int,
+    qubits: Sequence[cirq.Qid | int] | None,
+) -> list[int]:
+    """Map the sorted support of ``pauli`` to bitstring column positions.
+
+    Args:
+        pauli: Single Mitiq Pauli observable.
+        num_qubits: Number of qubits (length of each bitstring).
+        qubits: Ordered qubits corresponding to each bitstring column. When
+            ``None``, columns are assumed to be ``0, ..., num_qubits - 1``.
+            When all entries are ``cirq.LineQubit`` or ``int``, ``pauli``'s
+            support labels are matched to their column positions; when all
+            entries are other ``cirq.Qid`` types (e.g. ``GridQubit`` or
+            ``NamedQubit``), positional indices ``0, ..., num_qubits - 1``
+            are used.
+
+    Returns:
+        Column indices corresponding to ``sorted(pauli.support())``.
+
+    Raises:
+        ValueError: If ``qubits`` has an invalid length, contains duplicates
+            or booleans, mixes ``LineQubit``/``int`` labels with other
+            ``cirq.Qid`` types, or does not cover ``pauli.support()``.
+    """
+    if qubits is None:
+        qubit_index_to_col = {i: i for i in range(num_qubits)}
+    else:
+        if len(qubits) != num_qubits:
+            raise ValueError(
+                f"Expected {num_qubits} qubits to match measurement outcome "
+                f"length, got {len(qubits)}."
+            )
+        if not all(
+            isinstance(q, cirq.Qid)
+            or (
+                isinstance(q, (int, np.integer))
+                and not isinstance(q, (bool, np.bool_))
+            )
+            for q in qubits
+        ):
+            raise ValueError(
+                "Each entry in `qubits` must be a `cirq.Qid` or `int`."
+            )
+
+        index_flags = [_is_qubit_index(q) for q in qubits]
+        if all(index_flags):
+            labels: list[int] = []
+            for q in qubits:
+                if isinstance(q, cirq.LineQubit):
+                    labels.append(q.x)
+                elif isinstance(q, (int, np.integer)):
+                    labels.append(int(q))
+            if len(set(labels)) != len(labels):
+                raise ValueError("Duplicate qubits found in `qubits`.")
+            qubit_index_to_col = {
+                label: col for col, label in enumerate(labels)
+            }
+        elif not any(index_flags):
+            if len(set(qubits)) != len(qubits):
+                raise ValueError("Duplicate qubits found in `qubits`.")
+            qubit_index_to_col = {i: i for i in range(num_qubits)}
+        else:
+            raise ValueError(
+                "Cannot mix `LineQubit` or `int` labels with other "
+                "`cirq.Qid` types in `qubits`."
+            )
+
+    support = sorted(pauli.support())
+    missing = [q for q in support if q not in qubit_index_to_col]
+    if missing:
+        measured_labels = list(qubit_index_to_col.keys())
+        raise ValueError(
+            f"Observable {pauli} acts on qubit(s) {missing}, which are not "
+            f"among the measured qubits {measured_labels}."
+        )
+
+    return [qubit_index_to_col[q] for q in support]
+
+
 def expectation_estimation_shadow(
     measurement_outcomes: tuple[list[str], list[str]],
     pauli: mitiq.PauliString,
     num_batches: int,
     fidelities: dict[str, float] | None = None,
+    qubits: Sequence[cirq.Qid | int] | None = None,
 ) -> float:
     """Calculate the expectation value of an observable from classical shadows.
     Use median of means to ameliorate the effects of outliers.
 
     Args:
         measurement_outcomes: A shadow tuple obtained from
-            `random_pauli_measurement`.
+            ``random_pauli_measurement``.
         pauli: Single mitiq observable consisting of Pauli operators.
         num_batches: Number of batches to process measurement outcomes in.
         fidelities: The estimated Pauli fidelities to use for calibration if
             available.
+        qubits: Optional ordered sequence of qubits (``cirq.Qid`` or ``int``)
+            corresponding to the column positions of ``measurement_outcomes``.
+            If ``None``, uses the qubit ordering recorded by
+            ``random_pauli_measurement`` when available, or defaults to
+            ``0, ..., n - 1``.
 
     Returns:
         Float corresponding to the estimate of the observable expectation
         value.
 
     Raises:
-        ValueError: If ``fidelities`` contains no entry for the support of
-            ``pauli``, i.e. the observable acts on more qubits than the
-            ``locality`` used during calibration.
+        ValueError: If ``qubits`` is inconsistent with the measurement
+            outcomes, if ``pauli`` acts on qubits not present in the
+            measurement outcomes, or if ``fidelities`` contains no entry for
+            the support of ``pauli`` (i.e. the observable acts on more qubits
+            than the ``locality`` used during calibration).
     """
     bitstrings, paulistrings = measurement_outcomes
     num_qubits = len(bitstrings[0])
 
-    qubits = sorted(pauli.support())
+    resolved_qubits: Sequence[cirq.Qid | int] | None = qubits
+    if resolved_qubits is None and isinstance(
+        measurement_outcomes, _ShadowOutcomes
+    ):
+        resolved_qubits = measurement_outcomes.qubits
+
+    qubit_positions = _resolve_pauli_qubit_positions(
+        pauli, num_qubits, resolved_qubits
+    )
     if fidelities:
-        b = create_string(num_qubits, qubits)
+        b = create_string(num_qubits, qubit_positions)
         if b not in fidelities:
             raise ValueError(
-                f"Observable {pauli.spec} acts on {len(qubits)} qubits, but "
-                "no Pauli fidelity was estimated for its support. Re-run "
-                "`pauli_twirling_calibrate` with "
-                f"`locality >= {len(qubits)}`."
+                f"Observable {pauli.spec} acts on {len(qubit_positions)} "
+                "qubits, but no Pauli fidelity was estimated for its support. "
+                "Re-run `pauli_twirling_calibrate` with "
+                f"`locality >= {len(qubit_positions)}`."
             )
     filtered_bitstrings = [
-        "".join([bitstring[q] for q in qubits]) for bitstring in bitstrings
+        "".join([bitstring[pos] for pos in qubit_positions])
+        for bitstring in bitstrings
     ]
     filtered_paulis = [
-        "".join([pauli[q] for q in qubits]) for pauli in paulistrings
+        "".join([paulistring[pos] for pos in qubit_positions])
+        for paulistring in paulistrings
     ]
     filtered_data = (filtered_bitstrings, filtered_paulis)
 
@@ -289,7 +397,7 @@ def expectation_estimation_shadow(
             if fidelities:
                 product /= fidelities[b]
             else:
-                product *= 3 ** len(qubits)
+                product *= 3 ** len(qubit_positions)
 
         else:
             product = 0.0

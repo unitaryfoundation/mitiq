@@ -5,6 +5,7 @@
 
 """Tests for classical post-processing functions for classical shadows."""
 
+import cirq
 import numpy as np
 import pytest
 
@@ -16,6 +17,7 @@ from mitiq.experimental.shadows.classical_postprocessing import (
     get_single_shot_pauli_fidelity,
     shadow_state_reconstruction,
 )
+from mitiq.experimental.shadows.shadows_utils import _ShadowOutcomes
 
 
 def test_get_single_shot_pauli_fidelity():
@@ -254,3 +256,202 @@ def test_expectation_estimation_shadow_no_indices():
     )
 
     assert result == 0
+
+
+@pytest.mark.parametrize(
+    "qubits",
+    [
+        [cirq.LineQubit(1), cirq.LineQubit(2)],
+        [1, 2],
+    ],
+    ids=["line-qubits", "int-labels"],
+)
+def test_expectation_estimation_shadow_with_non_contiguous_qubits(qubits):
+    """Explicit qubit labels map PauliString supports to bitstring columns
+    for both uncalibrated and calibrated estimation."""
+    # Column 0 = qubit 1 (bit '1', Z -> -1),
+    # column 1 = qubit 2 (bit '0', Z -> +1).
+    measurement_outcomes = (["10", "10"], ["ZZ", "ZZ"])
+
+    est_z1 = expectation_estimation_shadow(
+        measurement_outcomes,
+        mitiq.PauliString("Z", support=(1,)),
+        num_batches=1,
+        qubits=qubits,
+    )
+    est_z2 = expectation_estimation_shadow(
+        measurement_outcomes,
+        mitiq.PauliString("Z", support=(2,)),
+        num_batches=1,
+        qubits=qubits,
+    )
+    est_zz = expectation_estimation_shadow(
+        measurement_outcomes,
+        mitiq.PauliString("ZZ", support=(1, 2)),
+        num_batches=1,
+        qubits=qubits,
+    )
+    assert np.isclose(est_z1, -3.0)
+    assert np.isclose(est_z2, 3.0)
+    assert np.isclose(est_zz, -9.0)
+
+    # Distinct per-column fidelities verify column 0 ('10') vs column 1 ('01').
+    fidelities = {"00": 1.0, "10": 0.5, "01": 0.25, "11": 0.125}
+    cal_z1 = expectation_estimation_shadow(
+        measurement_outcomes,
+        mitiq.PauliString("Z", support=(1,)),
+        num_batches=1,
+        fidelities=fidelities,
+        qubits=qubits,
+    )
+    cal_z2 = expectation_estimation_shadow(
+        measurement_outcomes,
+        mitiq.PauliString("Z", support=(2,)),
+        num_batches=1,
+        fidelities=fidelities,
+        qubits=qubits,
+    )
+    cal_zz = expectation_estimation_shadow(
+        measurement_outcomes,
+        mitiq.PauliString("ZZ", support=(1, 2)),
+        num_batches=1,
+        fidelities=fidelities,
+        qubits=qubits,
+    )
+    assert np.isclose(cal_z1, -2.0)
+    assert np.isclose(cal_z2, 4.0)
+    assert np.isclose(cal_zz, -8.0)
+
+
+def test_expectation_estimation_shadow_reordered_qubits_and_identity():
+    """Reversed qubit ordering aligns both bases and per-column fidelities."""
+    # Column 0 = qubit 5 (X basis, bit 0), column 1 = qubit 2 (Z basis, bit 1)
+    measurement_outcomes = (["01"], ["XZ"])
+    qubits = [cirq.LineQubit(5), cirq.LineQubit(2)]
+    fidelities = {"00": 1.0, "10": 0.5, "01": 0.25, "11": 0.125}
+
+    # Z(q(2)) * X(q(5)) has sorted support [2, 5] and spec "ZX"
+    obs_zx = mitiq.PauliString("ZX", support=(2, 5))
+    obs_xz_unsorted = mitiq.PauliString("XZ", support=(5, 2))
+    obs_wrong = mitiq.PauliString("XZ", support=(2, 5))
+    obs_id = mitiq.PauliString("II", support=(2, 5), coeff=2.5)
+
+    assert np.isclose(
+        expectation_estimation_shadow(
+            measurement_outcomes, obs_zx, 1, qubits=qubits
+        ),
+        -9.0,
+    )
+    assert np.isclose(
+        expectation_estimation_shadow(
+            measurement_outcomes, obs_xz_unsorted, 1, qubits=qubits
+        ),
+        -9.0,
+    )
+    assert np.isclose(
+        expectation_estimation_shadow(
+            measurement_outcomes, obs_wrong, 1, qubits=qubits
+        ),
+        0.0,
+    )
+    # Single-qubit Z on q(2) maps to column 1 -> fidelity key "01" (0.25)
+    assert np.isclose(
+        expectation_estimation_shadow(
+            measurement_outcomes,
+            mitiq.PauliString("Z", support=(2,)),
+            1,
+            fidelities=fidelities,
+            qubits=qubits,
+        ),
+        -4.0,
+    )
+    assert np.isclose(
+        expectation_estimation_shadow(
+            measurement_outcomes, obs_id, 1, qubits=qubits
+        ),
+        2.5,
+    )
+
+
+@pytest.mark.parametrize(
+    "qubits, pauli, match",
+    [
+        (
+            [cirq.LineQubit(1)],
+            mitiq.PauliString("Z", support=(1,)),
+            "Expected 2 qubits",
+        ),
+        (
+            [cirq.LineQubit(1), cirq.LineQubit(1)],
+            mitiq.PauliString("Z", support=(1,)),
+            "Duplicate qubits",
+        ),
+        (
+            [cirq.LineQubit(1), 1],
+            mitiq.PauliString("Z", support=(1,)),
+            "Duplicate qubits",
+        ),
+        (
+            [cirq.LineQubit(1), cirq.NamedQubit("a")],
+            mitiq.PauliString("Z", support=(1,)),
+            "Cannot mix",
+        ),
+        (
+            [False, True],
+            mitiq.PauliString("Z", support=(0,)),
+            "must be a `cirq.Qid` or `int`",
+        ),
+        (
+            ["q0", "q1"],
+            mitiq.PauliString("Z", support=(0,)),
+            "must be a `cirq.Qid` or `int`",
+        ),
+        (
+            [cirq.LineQubit(1), cirq.LineQubit(2)],
+            mitiq.PauliString("Z", support=(0,)),
+            "not among the measured qubits",
+        ),
+        (
+            None,
+            mitiq.PauliString("Z", support=(2,)),
+            "not among the measured qubits",
+        ),
+        (
+            None,
+            mitiq.PauliString("Z", support=(-1,)),
+            "not among the measured qubits",
+        ),
+    ],
+)
+def test_expectation_estimation_shadow_qubit_validation(qubits, pauli, match):
+    measurement_outcomes = (["01"], ["ZZ"])
+    with pytest.raises(ValueError, match=match):
+        expectation_estimation_shadow(
+            measurement_outcomes, pauli, num_batches=1, qubits=qubits
+        )
+
+
+def test_expectation_estimation_shadow_explicit_qubits_override_metadata():
+    """Explicit qubits argument overrides _ShadowOutcomes.qubits metadata."""
+    outcomes = _ShadowOutcomes(
+        ["10"],
+        ["ZZ"],
+        qubits=[cirq.LineQubit(1), cirq.LineQubit(2)],
+    )
+    # Without override, q(1) is column 0 ('1' -> -3.0).
+    assert np.isclose(
+        expectation_estimation_shadow(
+            outcomes, mitiq.PauliString("Z", support=(1,)), num_batches=1
+        ),
+        -3.0,
+    )
+    # With explicit override [q(2), q(1)], q(1) is column 1 ('0' -> +3.0).
+    assert np.isclose(
+        expectation_estimation_shadow(
+            outcomes,
+            mitiq.PauliString("Z", support=(1,)),
+            num_batches=1,
+            qubits=[cirq.LineQubit(2), cirq.LineQubit(1)],
+        ),
+        3.0,
+    )

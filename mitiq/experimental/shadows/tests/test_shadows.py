@@ -161,3 +161,224 @@ def test_classical_post_processing():
     for obs in observables:
         assert str(obs) in result
         assert isinstance(result[str(obs)], float)
+
+
+def _make_seeded_executor(seed: int = 1):
+    simulator = cirq.Simulator(seed=seed)
+
+    def _execute(circ: cirq.Circuit) -> MeasurementResult:
+        result = simulator.run(circ, repetitions=1)
+        key = next(iter(result.measurements))
+        return MeasurementResult(result.measurements[key].tolist())
+
+    return _execute
+
+
+@pytest.mark.parametrize("qubit_indices", [(0, 1), (1, 2), (0, 2), (5, 2)])
+def test_classical_shadows_single_qubit_z_invariance(qubit_indices):
+    """Relabeling LineQubits does not change single-qubit <Z> estimates."""
+    q_a, q_b = (
+        cirq.LineQubit(qubit_indices[0]),
+        cirq.LineQubit(qubit_indices[1]),
+    )
+    circ = cirq.Circuit(cirq.X(q_a), cirq.I(q_b))
+    obs_a = mitiq.PauliString("Z", support=(qubit_indices[0],))
+    obs_b = mitiq.PauliString("Z", support=(qubit_indices[1],))
+
+    outcomes = shadow_quantum_processing(
+        circ,
+        _make_seeded_executor(seed=1),
+        num_total_measurements_shadow=600,
+        random_seed=2,
+    )
+    est_a = classical_post_processing(outcomes, observables=[obs_a])[
+        str(obs_a)
+    ]
+    assert pytest.approx(-1.0, abs=0.25) == est_a
+
+    est_b = classical_post_processing(outcomes, observables=[obs_b])[
+        str(obs_b)
+    ]
+    assert pytest.approx(1.0, abs=0.25) == est_b
+
+
+@pytest.mark.parametrize("qubit_indices", [(0, 1), (1, 2), (0, 2), (3, 7)])
+def test_classical_shadows_two_qubit_zz_invariance(qubit_indices):
+    """Relabeling LineQubits does not change two-qubit <ZZ> estimates."""
+    q_a, q_b = (
+        cirq.LineQubit(qubit_indices[0]),
+        cirq.LineQubit(qubit_indices[1]),
+    )
+    circ = cirq.Circuit(cirq.X(q_a), cirq.I(q_b))
+    obs = mitiq.PauliString("ZZ", support=qubit_indices)
+
+    outcomes = shadow_quantum_processing(
+        circ,
+        _make_seeded_executor(seed=1),
+        num_total_measurements_shadow=600,
+        random_seed=2,
+    )
+    estimates = classical_post_processing(outcomes, observables=[obs])
+
+    assert pytest.approx(-1.0, abs=0.25) == estimates[str(obs)]
+
+
+def test_classical_shadows_explicit_reordered_qubits():
+    """Explicit non-sorted qubits order in shadow_quantum_processing aligns
+    with PauliString supports (including unsorted supports)."""
+    q1, q2 = cirq.LineQubit(1), cirq.LineQubit(2)
+    circ = cirq.Circuit(cirq.H(q1), cirq.X(q2))
+
+    obs_x1 = mitiq.PauliString("X", support=(1,))
+    obs_z2 = mitiq.PauliString("Z", support=(2,))
+    obs_x1z2 = mitiq.PauliString("XZ", support=(1, 2))
+    obs_x1z2_unsorted = mitiq.PauliString("ZX", support=(2, 1))
+    obs_z1x2 = mitiq.PauliString("ZX", support=(1, 2))
+
+    outcomes = shadow_quantum_processing(
+        circ,
+        _make_seeded_executor(seed=3),
+        num_total_measurements_shadow=1200,
+        random_seed=4,
+        qubits=[q2, q1],
+    )
+    estimates = classical_post_processing(
+        outcomes,
+        observables=[obs_x1, obs_z2, obs_x1z2, obs_x1z2_unsorted, obs_z1x2],
+    )
+
+    assert pytest.approx(1.0, abs=0.25) == estimates[str(obs_x1)]
+    assert pytest.approx(-1.0, abs=0.25) == estimates[str(obs_z2)]
+    assert pytest.approx(-1.0, abs=0.35) == estimates[str(obs_x1z2)]
+    assert pytest.approx(-1.0, abs=0.35) == estimates[str(obs_x1z2_unsorted)]
+    assert pytest.approx(0.0, abs=0.35) == estimates[str(obs_z1x2)]
+
+
+def test_classical_shadows_subset_qubits_rejects_unmeasured_observable():
+    """Measuring a subset of qubits maps measured qubits accurately and
+    rejects observables acting on unmeasured qubits."""
+    q0, q1, q2 = cirq.LineQubit.range(3)
+    circ = cirq.Circuit(cirq.I(q0), cirq.X(q1), cirq.I(q2))
+
+    outcomes = shadow_quantum_processing(
+        circ,
+        _make_seeded_executor(seed=1),
+        num_total_measurements_shadow=600,
+        random_seed=2,
+        qubits=[q1, q2],
+    )
+    estimates = classical_post_processing(
+        outcomes,
+        observables=[
+            mitiq.PauliString("Z", support=(1,)),
+            mitiq.PauliString("Z", support=(2,)),
+        ],
+    )
+    assert pytest.approx(-1.0, abs=0.25) == estimates["Z(q(1))"]
+    assert pytest.approx(1.0, abs=0.25) == estimates["Z(q(2))"]
+
+    with pytest.raises(ValueError, match="not among the measured qubits"):
+        classical_post_processing(
+            outcomes,
+            observables=[mitiq.PauliString("Z", support=(0,))],
+        )
+
+
+@pytest.mark.parametrize(
+    "explicit_qubits",
+    [[cirq.LineQubit(1), cirq.LineQubit(2)], [1, 2]],
+    ids=["line-qubits", "int-labels"],
+)
+def test_classical_post_processing_plain_tuple_with_qubits(explicit_qubits):
+    """Plain (bitstrings, pauli_strings) tuples work with explicit qubits."""
+    q1, q2 = cirq.LineQubit(1), cirq.LineQubit(2)
+    circ = cirq.Circuit(cirq.X(q1), cirq.I(q2))
+    bitstrings, bases = shadow_quantum_processing(
+        circ,
+        _make_seeded_executor(seed=1),
+        num_total_measurements_shadow=600,
+        random_seed=2,
+    )
+    plain_outcomes = (bitstrings, bases)
+    obs_z1 = mitiq.PauliString("Z", support=(1,))
+    obs_zz = mitiq.PauliString("ZZ", support=(1, 2))
+
+    estimates = classical_post_processing(
+        plain_outcomes,
+        observables=[obs_z1, obs_zz],
+        qubits=explicit_qubits,
+    )
+
+    assert pytest.approx(-1.0, abs=0.25) == estimates[str(obs_z1)]
+    assert pytest.approx(-1.0, abs=0.25) == estimates[str(obs_zz)]
+
+
+@pytest.mark.parametrize(
+    "non_line_qubits",
+    [
+        (cirq.GridQubit(0, 1), cirq.GridQubit(1, 0)),
+        (cirq.NamedQubit("a"), cirq.NamedQubit("b")),
+    ],
+    ids=["grid-qubits", "named-qubits"],
+)
+def test_classical_shadows_grid_and_named_qubits(non_line_qubits):
+    """Non-LineQubit circuits use positional 0..N-1 PauliString supports."""
+    q_a, q_b = non_line_qubits
+    circ = cirq.Circuit(cirq.X(q_a), cirq.I(q_b))
+    outcomes = shadow_quantum_processing(
+        circ,
+        _make_seeded_executor(seed=1),
+        num_total_measurements_shadow=600,
+        random_seed=2,
+    )
+    estimates = classical_post_processing(
+        outcomes,
+        observables=[
+            mitiq.PauliString("Z", support=(0,)),
+            mitiq.PauliString("Z", support=(1,)),
+            mitiq.PauliString("ZZ", support=(0, 1)),
+        ],
+    )
+    assert pytest.approx(-1.0, abs=0.25) == estimates["Z(q(0))"]
+    assert pytest.approx(1.0, abs=0.25) == estimates["Z(q(1))"]
+    assert pytest.approx(-1.0, abs=0.25) == estimates["Z(q(0))*Z(q(1))"]
+
+
+def test_classical_shadows_calibrated_non_contiguous_qubits():
+    """Calibrated post-processing uses column-mapped fidelity masks for
+    non-contiguous LineQubits and enforces locality checks."""
+    q1, q2 = cirq.LineQubit(1), cirq.LineQubit(2)
+    circ = cirq.Circuit(cirq.X(q1), cirq.I(q2))
+    outcomes = shadow_quantum_processing(
+        circ,
+        _make_seeded_executor(seed=1),
+        num_total_measurements_shadow=600,
+        random_seed=2,
+    )
+    ideal_fidelities = {
+        "00": 1.0,
+        "10": 1 / 3,
+        "01": 1 / 3,
+        "11": 1 / 9,
+    }
+    obs_z1 = mitiq.PauliString("Z", support=(1,))
+    obs_zz = mitiq.PauliString("ZZ", support=(1, 2))
+
+    uncalibrated = classical_post_processing(
+        outcomes, observables=[obs_z1, obs_zz]
+    )
+    calibrated = classical_post_processing(
+        outcomes,
+        calibration_results=ideal_fidelities,
+        observables=[obs_z1, obs_zz],
+    )
+    assert calibrated[str(obs_z1)] == pytest.approx(uncalibrated[str(obs_z1)])
+    assert calibrated[str(obs_zz)] == pytest.approx(uncalibrated[str(obs_zz)])
+
+    locality_one_fidelities = {"00": 1.0, "10": 1 / 3, "01": 1 / 3}
+    with pytest.raises(ValueError, match="locality >= 2"):
+        classical_post_processing(
+            outcomes,
+            calibration_results=locality_one_fidelities,
+            observables=[obs_zz],
+        )

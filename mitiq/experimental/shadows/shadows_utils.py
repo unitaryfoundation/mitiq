@@ -9,13 +9,43 @@
 
 """Defines utility functions for classical shadows protocol."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 
 import cirq
 import numpy as np
 import numpy.typing as npt
 
 import mitiq
+
+
+class _ShadowOutcomes(tuple[list[str], list[str]]):
+    """2-tuple ``(bitstrings, pauli_strings)`` carrying measured qubit order.
+
+    Behaves identically to a plain ``tuple[list[str], list[str]]`` while
+    retaining the ordered ``qubits`` associated with each bitstring column so
+    post-processing can map :class:`~mitiq.PauliString` supports onto the
+    corresponding columns even when qubits are non-contiguous or reordered.
+    """
+
+    qubits: tuple[cirq.Qid, ...] | None
+
+    def __new__(
+        cls,
+        bitstrings: list[str],
+        pauli_strings: list[str],
+        qubits: Sequence[cirq.Qid] | None = None,
+    ) -> "_ShadowOutcomes":
+        obj = super().__new__(cls, (bitstrings, pauli_strings))
+        obj.qubits = tuple(qubits) if qubits is not None else None
+        return obj
+
+    def __reduce__(
+        self,
+    ) -> tuple[
+        type["_ShadowOutcomes"],
+        tuple[list[str], list[str], tuple[cirq.Qid, ...] | None],
+    ]:
+        return (type(self), (self[0], self[1], self.qubits))
 
 
 def create_string(str_len: int, loc_list: list[int]) -> str:
